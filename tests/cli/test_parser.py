@@ -14,6 +14,7 @@ from audiosteg import decode, encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.cli.parser import COMMANDS, follows_play, join_play_value
 from audiosteg.core.audio_format import has_soundfile
+from audiosteg.core.signal_algorithm import has_numpy
 
 PASSPHRASE_HELP = "-p takes no value: it asks for the passphrase."
 
@@ -169,6 +170,8 @@ def test_the_examples_in_the_help_work(
     lines = re.search("^examples:\n((?:  .+\n)+)", help_text, re.MULTILINE)
     assert lines is not None
     for line in lines[1].splitlines():
+        if "audiosteg attack " in line and not has_numpy():
+            continue
         for name in ("song.wav", "old.wav"):
             make_wav(name=name, frames=bytes(4000))
         for name in ("song.flac", "song.mp3", "map.mp3"):

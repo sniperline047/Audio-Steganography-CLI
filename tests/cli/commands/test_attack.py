@@ -104,6 +104,7 @@ def test_a_round_trip_to_a_higher_rate_keeps_the_message(run: Any, hidden: Path)
 
 
 @pytest.mark.needs_signal
+@pytest.mark.needs_crypto
 def test_a_file_without_a_message_is_still_damaged(run: Any, tmp_path: Path) -> None:
     result = run("attack", "sample", "--with", "gain:+6dB", "--plain")
     assert result.code == 0
@@ -227,6 +228,7 @@ def test_a_spread_spectrum_message_with_a_passphrase(run: Any, tmp_path: Path) -
 
 
 @pytest.mark.needs_signal
+@pytest.mark.needs_crypto
 def test_the_table_of_every_attack(run: Any, make_samples: Callable[..., Path], tmp_path: Path) -> None:
     make_samples("cover.wav", noise(8000), channels=2)
     result = run("attack", "cover.wav", "--table", "-a", "lsb", "-a", "lsb", "--plain")
@@ -442,6 +444,7 @@ def test_paths_in_json_are_absolute(run: Any, hidden: Path, tmp_path: Path) -> N
 
 
 @pytest.mark.needs_signal
+@pytest.mark.needs_crypto
 def test_a_given_passphrase_is_ignored_for_a_plain_message_and_no_hint_after_asking(
     hidden: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -466,3 +469,17 @@ def test_without_encryption_the_table_says_what_to_install(run: Any, no_library:
     assert "with a passphrase are left out: they need the encryption library." in " ".join(
         result.output.split()
     )
+
+
+@pytest.mark.needs_signal
+@pytest.mark.needs_formats
+def test_mp3_on_a_sound_that_no_mp3_can_hold_is_not_a_question_of_the_value(
+    run: Any, make_samples: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_samples("wide.wav", noise(3000), channels=3, frame_rate=44_100)
+    result = run("attack", "wide.wav", "--with", "mp3")
+    assert result.code == 1
+    assert result.errors.endswith("The mp3 attack cannot be used on this file.\n")
+    assert "Choose another value" not in result.errors
+    low = run("attack", "wide.wav", "--with", "mp3:128.5kbps")
+    assert (low.code, "needs a whole number" in low.errors) == (2, True)

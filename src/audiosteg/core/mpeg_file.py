@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from functools import cache
 
 from audiosteg.core.audio_format import MP3, MP3_RATES
 from audiosteg.core.wav_io import MAX_DECODED_SIZE, AudioData
@@ -13,6 +14,7 @@ LOWEST_BITRATE = 96
 PHASE_LOWEST_BITRATE = 64
 BLOCK_FRAMES = 1 << 16
 FULL_SCALE = 2.0**31
+PROBE_FRAMES = 4096
 MPEG1_LEVELS = {
     320: 0.05,
     256: 0.2,
@@ -46,6 +48,7 @@ MPEG2_LEVELS = {
     8: 0.98,
 }
 MPEG25_LEVELS = {64: 0.03, 56: 0.13, 48: 0.27, 40: 0.41, 32: 0.56, 24: 0.7, 16: 0.84, 8: 0.96}
+EVERY_BITRATE = tuple(sorted({*MPEG1_LEVELS, *MPEG2_LEVELS, *MPEG25_LEVELS}))
 
 
 def compression_levels(frame_rate: int) -> dict[int, float]:
@@ -148,3 +151,45 @@ def decode(data: bytes) -> AudioData:
 
     info, frames = decode_sound(io.BytesIO(data), MP3, MAX_DECODED_SIZE)
     return AudioData(info.channels, info.sample_width, info.frame_rate, frames)
+
+
+@cache
+def keeps_place(frame_rate: int, channels: int, kbps: int) -> bool:
+    """
+    Say whether the encoder writes the gapless tag (LAME) at this bitrate, so a decoded sound stays in place.
+
+    At low bitrates, the first frame is too small for the tag. The sound then comes back with the delay of
+    the encoder in front of it and padding behind it. Short silence shows it as well as any sound.
+    """
+    silence = AudioData(channels, 2, frame_rate, bytearray(PROBE_FRAMES * channels * 2))
+    return len(decode(encode(silence, kbps)).frames) == len(silence.frames)
+
+
+def lowest_in_place(frame_rate: int, channels: int, lowest: int = 0) -> int | None:
+    """Return the lowest bitrate from the lowest allowed that keeps a decoded sound in place, or None."""
+    return next(
+        (kbps for kbps in allowed_bitrates(frame_rate, lowest) if keeps_place(frame_rate, channels, kbps)),
+        None,
+    )
+
+
+def round_trip(audio: AudioData, kbps: int, lowest: int = 0) -> tuple[bytes, AudioData]:
+    """
+    Encode a sound, decode those bytes, and refuse a result that is not in the place of the sound.
+
+    :param lowest: The lowest bitrate that may be suggested instead
+    :return: The bytes of the MP3 file, and the decoded sound
+    """
+    data = encode(audio, kbps)
+    decoded = decode(data)
+    frames = len(audio.frames) // (audio.channels * audio.sample_width)
+    extra = len(decoded.frames) // (decoded.channels * decoded.sample_width) - frames
+    if extra:
+        usable = lowest_in_place(audio.frame_rate, audio.channels, max(lowest, kbps))
+        advice = f" Use {usable} kbps or more." if usable is not None else ""
+        raise UnsupportedFormatError(
+            f"At {kbps} kbps, the MP3 encoder cannot write the tag that keeps the sound in place, so it "
+            f"would come back {abs(extra):,} frames {'longer' if extra > 0 else 'shorter'} and shifted, "
+            f"and every message would be lost.{advice}"
+        )
+    return data, decoded

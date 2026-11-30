@@ -335,7 +335,8 @@ def test_stereo_mp3_keeps_each_channel() -> None:
     ("text", "options", "problem"),
     [
         ("mp3:128kbps", {"rate": 8000}, "At 8,000 Hz, MP3 files can be saved at 32, 40, 48, 56, and 64 kbps"),
-        ("mp3:100kbps", {"rate": 44_100}, "not 100."),
+        ("mp3:144kbps", {"rate": 44_100}, "not 144."),
+        ("mp3:32kbps", {"rate": 44_100}, "cannot write the tag that keeps the sound in place"),
         ("mp3", {"rate": 96_000}, "MP3 files hold only the sample rates"),
         ("mp3", {"rate": 44_100, "channels": 3}, "MP3 files hold at most 2 channels"),
     ],
@@ -347,8 +348,60 @@ def test_mp3_needs_a_bitrate_and_a_sound_that_mp3_files_can_have(
         attacked(noise(300), text, **options)
 
 
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("options", "applies"), [({"rate": 96_000}, False), ({"channels": 3}, False)])
+def test_a_sound_that_no_mp3_can_hold_says_the_attack_does_not_apply(
+    options: dict[str, int], applies: bool
+) -> None:
+    with pytest.raises(UnsuitableAudioError) as caught:
+        attacked(noise(300), "mp3", **({"rate": 44_100} | options))
+    assert caught.value.__notes__ == ["The mp3 attack cannot be used on this file."]
+
+
+LOWEST_IN_PLACE = {
+    8_000: (24, 24),
+    11_025: (32, 32),
+    12_000: (32, 32),
+    16_000: (40, 40),
+    22_050: (56, 56),
+    24_000: (64, 64),
+    32_000: (40, 48),
+    44_100: (56, 64),
+    48_000: (64, 64),
+}
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("frame_rate", list(LOWEST_IN_PLACE))
+@pytest.mark.parametrize("channels", [1, 2])
+def test_every_mp3_bitrate_keeps_the_sound_in_place_or_is_refused(frame_rate: int, channels: int) -> None:
+    import numpy as np
+
+    from audiosteg.core import mpeg_file
+
+    lowest = LOWEST_IN_PLACE[frame_rate][channels - 1]
+    assert mpeg_file.lowest_in_place(frame_rate, channels) == lowest
+    values = [value for sample in tone(440, frame_rate // 2, frame_rate) for value in [sample] * channels]
+    for kbps in mpeg_file.allowed_bitrates(frame_rate, 32):
+        if kbps < lowest:
+            with pytest.raises(UnsuitableAudioError, match=f"Use {lowest} kbps or more."):
+                attacked(values, f"mp3:{kbps}kbps", channels=channels, rate=frame_rate)
+            continue
+        after = attacked(values, f"mp3:{kbps}kbps", channels=channels, rate=frame_rate)
+        assert len(after) == len(values), kbps
+        before, back = np.array(values[::channels], float), np.array(after[::channels], float)
+        middle = slice(len(before) // 4, 3 * len(before) // 4)
+        shifts = range(-8, 9)
+        scores = [float(np.dot(before[middle], np.roll(back, -shift)[middle])) for shift in shifts]
+        assert shifts[scores.index(max(scores))] == 0, kbps
+
+
 def test_mp3_is_written_in_kbps() -> None:
     assert parse_spell("mp3").label == "mp3:128kbps"
     assert parse_spell("mp3:64KBPS").label == "mp3:64kbps"
+    with pytest.raises(ValueError, match="mp3 needs a whole number, such as mp3:128kbps."):
+        parse_spell("mp3:128.5kbps")
+    with pytest.raises(ValueError, match="mp3 takes a bitrate of MP3 files: 32, 40, "):
+        parse_spell("mp3:100kbps")
     with pytest.raises(ValueError, match="mp3 takes a value from 32 to 320 kbps."):
         parse_spell("mp3:16kbps")

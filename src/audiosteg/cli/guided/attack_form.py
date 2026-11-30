@@ -133,7 +133,8 @@ class AttackForm:
         try:
             damage(read_audio(find_input(self.input_word)), [spell])
         except UnsuitableAudioError as error:
-            error.add_note("Choose another value.")
+            if not getattr(error, "__notes__", None):
+                error.add_note("Choose another value.")
             raise
         self.spell = spell
         return True

@@ -200,7 +200,8 @@ def damaged_audio(input_file: str, spells: list[Spell], seed: int, view: View) -
     try:
         return damage(audio, spells, seed)
     except UnsuitableAudioError as error:
-        error.add_note("Choose another value for this attack.")
+        if not getattr(error, "__notes__", None):
+            error.add_note("Choose another value for this attack.")
         raise
 
 

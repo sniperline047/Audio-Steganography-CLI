@@ -8,6 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from audiosteg.core import mpeg_file
+from audiosteg.core.audio_format import MP3, check_writable
 from audiosteg.core.signal_algorithm import load_numpy
 from audiosteg.core.signal_samples import largest_number, sample_bytes, to_numbers, to_stored
 from audiosteg.core.wav_io import AudioData
@@ -274,19 +276,25 @@ def dc_offset(change: Change, percent: float) -> Numbers:
 
 
 def mp3(change: Change, kbps: float) -> Numbers:
-    """Save the sound as an MP3 file at a constant bitrate, and read it back as 16-bit samples."""
-    from audiosteg.core import mpeg_file
-    from audiosteg.core.audio_format import MP3, check_writable
+    """
+    Save the sound as an MP3 file at a constant bitrate, and read it back as 16-bit samples.
 
+    A sound that no MP3 file can hold is refused with a note, because no other value would help.
+    """
     channels, rate = change.numbers.shape[1], change.frame_rate
     try:
         check_writable(MP3, change.sample_width, channels, rate)
-        mpeg_file.check_bitrate(int(kbps), rate, MP3_LOWEST)
     except UnsupportedFormatError as error:
-        raise UnsuitableAudioError(str(error)) from error
+        refusal = UnsuitableAudioError(str(error))
+        refusal.add_note("The mp3 attack cannot be used on this file.")
+        raise refusal from error
     stored = to_stored(change.numbers, change.sample_width)
     audio = AudioData(channels, change.sample_width, rate, bytearray(stored.tobytes()))
-    decoded = mpeg_file.decode(mpeg_file.encode(audio, int(kbps)))
+    try:
+        mpeg_file.check_bitrate(int(kbps), rate, MP3_LOWEST)
+        decoded = mpeg_file.round_trip(audio, int(kbps), MP3_LOWEST)[1]
+    except UnsupportedFormatError as error:
+        raise UnsuitableAudioError(str(error)) from error
     numbers = to_numbers(sample_bytes(decoded.frames, decoded.channels, MP3_WIDTH))
     scaled: Numbers = numbers * 2.0 ** (8 * (change.sample_width - MP3_WIDTH))
     return scaled
@@ -470,9 +478,11 @@ ATTACKS = {
             MP3_LOWEST,
             320,
             "Save as MP3 at this constant bitrate (CBR) and read it back.",
-            "MP3 throws away the tiniest details, exactly where lsb hides, so every lsb message is lost. "
-            "phase survived every sound measured, down to 64 kbps. spread_spectrum survived nearly every "
-            "sound from 96 kbps, and echo hiding only some sounds, even at 320 kbps.",
+            "MP3 rebuilds every sample from rounded frequencies, so the lowest bits come out at random and "
+            "every lsb message is lost. phase survived every sound measured, down to 64 kbps. "
+            "spread_spectrum survived nearly every sound from 96 kbps, and echo hiding only some sounds. "
+            "Below about 56 kbps the encoder cannot write the tag that keeps the sound in place, and those "
+            "bitrates are refused.",
             mp3,
         ),
     )
@@ -510,8 +520,17 @@ def parse_spell(text: str) -> Spell:
     if found is None:
         raise ValueError(f"{attack.name} needs a number, such as {example(attack)}.")
     value = float(found["number"]) * unit_scale(attack, found["unit"])
-    if attack.unit == "bits" and value != int(value):
+    if attack.unit in ("bits", "kbps") and value != int(value):
         raise ValueError(f"{attack.name} needs a whole number, such as {example(attack)}.")
+    if (
+        attack.unit == "kbps"
+        and attack.lowest <= value <= attack.highest
+        and value not in mpeg_file.EVERY_BITRATE
+    ):
+        usable = [kbps for kbps in mpeg_file.EVERY_BITRATE if kbps >= attack.lowest]
+        raise ValueError(
+            f"{attack.name} takes a bitrate of MP3 files: {mpeg_file.list_numbers(usable)} kbps."
+        )
     if not attack.lowest <= value <= attack.highest:
         unit = "" if attack.unit == "bits" else f" {attack.unit}"
         raise ValueError(f"{attack.name} takes a value from {attack.lowest:g} to {attack.highest:g}{unit}.")
