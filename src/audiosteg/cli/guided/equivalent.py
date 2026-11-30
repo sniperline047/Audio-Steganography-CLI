@@ -4,7 +4,7 @@ import os
 import shlex
 import subprocess
 
-from audiosteg.cli.commands.hide import SAMPLE_WORD
+from audiosteg.cli.commands.hide import SAMPLE_FILES
 
 WINDOWS_SAFE = "_-.:\\/ "
 
@@ -29,5 +29,24 @@ def option_safe(path: str) -> str:
 
 
 def path_word(path: str) -> str:
-    """Return a path that cannot be mistaken for an option or for the sample."""
-    return os.path.join(".", path) if path == SAMPLE_WORD else option_safe(path)
+    """Return a path that cannot be mistaken for an option or for an included sample."""
+    return os.path.join(".", path) if path in SAMPLE_FILES else option_safe(path)
+
+
+def command_lines(command: str, width: int = 80) -> list[str]:
+    """
+    Return a command as lines of at most the width where possible, broken between words with a backslash.
+
+    Windows commands are kept on one line, because their shells continue lines differently.
+    """
+    first = f"The same as a command: {command}"
+    if len(first) <= width or os.name == "nt":
+        return [first]
+    lines, current = ["The same as a command:"], ""
+    for word in (shlex.quote(word) for word in shlex.split(command)):
+        if current and len(f"{current} {word} \\") > width:
+            lines.append(f"{current} \\")
+            current = f"  {word}"
+        else:
+            current = f"{current} {word}" if current else word
+    return [*lines, current]

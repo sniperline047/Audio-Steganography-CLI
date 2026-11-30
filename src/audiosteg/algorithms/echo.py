@@ -72,18 +72,18 @@ class EchoHiding(SignalAlgorithm):
         cepstra: Numbers = np.fft.irfft(np.log(power + 1), n=self.block_frames, axis=1)
         return cepstra
 
-    def find_signs(self, blocks: Numbers) -> Numbers:
+    def find_signs(self, blocks: Numbers, first_block: int = 0) -> Numbers:
         """Return the cepstrum of each block at the two delays."""
         return self.find_cepstra(blocks)[:, list(self.delays)]
 
 
 ECHO = EchoHiding(
-    name="Echo (1 bit per block of 1,024 frames)",
+    name="Echo (1 bit per 1,024 frames)",
     block_frames=BLOCK_FRAMES,
     history_frames=max(DELAYS),
     tail_frames=FADE_FRAMES // 2,
     levels=(0.2, 0.3, 0.4, 0.5),
-    explanation="Hides 1 bit in each block as a short echo. Audible.",
+    explanation="Hides 1 bit in each block as an echo. Audible.",
     strengths=(
         "The bits are in the sound itself and not in the lowest bits of the samples.",
         "Error correction repairs some bits that are read wrong.",

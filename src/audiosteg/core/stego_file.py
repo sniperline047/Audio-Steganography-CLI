@@ -1,10 +1,11 @@
 """Hide a message in a WAV file and read it back, one group of samples at a time."""
 
 import wave
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import count
+from typing import TypeGuard
 
-from audiosteg.core import crypto, keyed, signal_file
+from audiosteg.core import crypto, keyed, signal_file, signal_keyed
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import (
     HEADER_SIZE,
@@ -36,6 +37,7 @@ from audiosteg.errors import (
     DamagedMessageError,
     NoMessageError,
     PassphraseRequiredError,
+    StegoError,
 )
 from audiosteg.utils.output_path import check_output_path, normalize_output_path
 
@@ -46,15 +48,22 @@ def check_algorithm(algorithm: object) -> None:
         raise TypeError(f"The algorithm must be an Algorithm, not {type(algorithm).__name__}.")
 
 
+def has_passphrase_pattern(algorithm: Algorithm | SignalAlgorithm) -> TypeGuard[SignalAlgorithm]:
+    """Say whether a passphrase decides where an algorithm hides an encrypted message."""
+    return isinstance(algorithm, SignalAlgorithm) and algorithm.pattern_from_passphrase
+
+
 def is_encrypted(algorithm: Algorithm | SignalAlgorithm, encrypted: bool) -> bool:
     """Say whether a message is encrypted, which an algorithm can demand."""
     return encrypted or algorithm.keyed
 
 
-def count_container_bytes(samples: int, algorithm: Algorithm | SignalAlgorithm, channels: int) -> int:
+def count_container_bytes(
+    samples: int, algorithm: Algorithm | SignalAlgorithm, channels: int, encrypted: bool = False
+) -> int:
     """Return the size of the largest container that fits in this many samples."""
     if isinstance(algorithm, SignalAlgorithm):
-        return algorithm.largest_container(samples // channels)
+        return algorithm.largest_container(samples // channels, encrypted)
     return algorithm.count_bytes(samples)
 
 
@@ -62,8 +71,10 @@ def count_message_bytes(
     samples: int, algorithm: Algorithm | SignalAlgorithm, encrypted: bool, channels: int = 1
 ) -> int:
     """Return the size of the largest message that fits in this many samples, counting every channel."""
-    overhead = container_overhead(is_encrypted(algorithm, encrypted))
-    return max(count_container_bytes(samples, algorithm, channels) - overhead, 0)
+    encrypted = is_encrypted(algorithm, encrypted)
+    return max(
+        count_container_bytes(samples, algorithm, channels, encrypted) - container_overhead(encrypted), 0
+    )
 
 
 def message_fits(
@@ -74,8 +85,10 @@ def message_fits(
     channels: int = 1,
 ) -> bool:
     """Say whether a message and its container fit in this many samples, counting every channel."""
-    overhead = container_overhead(is_encrypted(algorithm, encrypted))
-    return message_length + overhead <= count_container_bytes(samples, algorithm, channels)
+    encrypted = is_encrypted(algorithm, encrypted)
+    return message_length + container_overhead(encrypted) <= count_container_bytes(
+        samples, algorithm, channels, encrypted
+    )
 
 
 def check_capacity(
@@ -92,10 +105,16 @@ def check_capacity(
         ):
             kind = "empty encrypted message" if encrypted else "empty message"
             raise CapacityError(f"The audio file is too short for this algorithm, even for an {kind}.")
+        room = count_message_bytes(samples, algorithm, encrypted, channels)
         raise CapacityError(
-            f"The message is too large: it needs {message_length} bytes and the audio file "
-            f"can hold {count_message_bytes(samples, algorithm, encrypted, channels)} bytes."
+            f"The message is too large: it needs {count_bytes(message_length)} and the audio file "
+            f"can hold {count_bytes(room)}."
         )
+
+
+def count_bytes(count: int) -> str:
+    """Return a number of bytes in words, such as 1 byte or 2 bytes."""
+    return f"{count:,} byte" if count == 1 else f"{count:,} bytes"
 
 
 def check_key(algorithm: Algorithm | SignalAlgorithm, passphrase: str | None) -> None:
@@ -137,6 +156,24 @@ def encode(
     hide_message(input_path, output_path, message, algorithm, passphrase, overwrite)
 
 
+def hides_from_detection(algorithm: Algorithm | SignalAlgorithm, passphrase: str | None) -> bool:
+    """Say whether only the passphrase can find the message that is hidden."""
+    return algorithm.keyed or (passphrase is not None and has_passphrase_pattern(algorithm))
+
+
+def finds_message(audio: AudioData, algorithm: Algorithm | SignalAlgorithm) -> bool:
+    """Say whether an algorithm would detect a message, or a damaged one, in frames in memory."""
+    try:
+        if isinstance(algorithm, SignalAlgorithm):
+            return signal_file.find_header(signal_file.sound_in_memory(audio), algorithm) is not None
+        samples = HEADER_SIZE * 8 // algorithm.bits_per_byte * algorithm.samples_per_group
+        low_bytes = bytes(audio.frames[: samples * audio.sample_width : audio.sample_width])
+        header = parse_header(bits_to_bytes(extract_groups(low_bytes, algorithm)))
+    except StegoError:
+        return True
+    return header is not None
+
+
 def hide_message(
     input_path: str,
     output_path: str,
@@ -144,8 +181,14 @@ def hide_message(
     algorithm: Algorithm | SignalAlgorithm,
     passphrase: str | None,
     overwrite: bool,
+    check_result: Callable[[AudioData], None] | None = None,
 ) -> float:
-    """Do what encode does. Return what every sample was multiplied by: 1, or less to prevent clipping."""
+    """
+    Do what encode does. Return what every sample was multiplied by: 1, or less to prevent clipping.
+
+    :param check_result: Function that may refuse the changed frames before they are saved, called only
+        if the message can be found with the passphrase alone
+    """
     check_algorithm(algorithm)
     check_key(algorithm, passphrase)
     check_library(algorithm)
@@ -161,7 +204,9 @@ def hide_message(
     check_capacity(len(message_bytes), samples, algorithm, passphrase is not None, audio.channels)
 
     gain = 1.0
-    if isinstance(algorithm, SignalAlgorithm):
+    if passphrase_bytes is not None and has_passphrase_pattern(algorithm):
+        gain = signal_keyed.hide_message(audio, message_bytes, passphrase_bytes, algorithm)
+    elif isinstance(algorithm, SignalAlgorithm):
         container = build_container(message_bytes, passphrase_bytes)
         gain = signal_file.embed_container(audio, container, algorithm)
     elif algorithm.keyed and passphrase_bytes is not None:
@@ -169,6 +214,8 @@ def hide_message(
         embed_container(audio, container, algorithm, order)
     else:
         embed_container(audio, build_container(message_bytes, passphrase_bytes), algorithm, count())
+    if check_result is not None and hides_from_detection(algorithm, passphrase):
+        check_result(audio)
     write_audio(input_path, output_path, audio, overwrite)
     return gain
 
@@ -228,6 +275,9 @@ def decode(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str
             samples = count_sample_bytes(audio, path) // audio.getsampwidth()
             return bytes_to_message(keyed.read_message(audio, samples, passphrase_bytes, algorithm))
         header = find_header(audio, path, algorithm)
+        if header is None and passphrase_bytes is not None and has_passphrase_pattern(algorithm):
+            sound = signal_file.sound_in_file(audio, path)
+            return bytes_to_message(signal_keyed.read_message(sound, passphrase_bytes, algorithm))
         if header is None:
             raise NoMessageError("No hidden message was found. Check the file and the algorithm.")
         check_passphrase_use(header, passphrase)

@@ -11,10 +11,12 @@ from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import HEADER_SIZE, MARKER, Header, parse_header
 from audiosteg.core.message_codec import bits_to_bytes, bytes_to_bits, extract_groups
 from audiosteg.core.protection import (
+    FEWEST_PARITY,
     PROTECTED_HEADER_SIZE,
     Restored,
     protect,
     protected_size,
+    restore,
     restore_body,
     restore_header,
 )
@@ -95,29 +97,32 @@ def read_hidden_bytes(sound: Sound, algorithm: SignalAlgorithm, first: int, size
         mixed = sound.mix(block * algorithm.block_frames, wanted * algorithm.block_frames)
         complete = len(mixed) // algorithm.block_frames
         blocks = mixed[: complete * algorithm.block_frames].reshape(complete, algorithm.block_frames)
-        bits += algorithm.read_bits(blocks)
+        bits += algorithm.read_bits(blocks, block)
     return bits_to_bytes(bits)
 
 
 def find_header(sound: Sound, algorithm: SignalAlgorithm) -> tuple[Header, float] | None:
     """Read the header and how hard it was to correct. Refuse a length that does not fit in the sound."""
     load_numpy()
-    restored = restore_header(read_hidden_bytes(sound, algorithm, 0, PROTECTED_HEADER_SIZE))
+    restored = restore_header(
+        read_hidden_bytes(sound, algorithm, algorithm.prefix_size, PROTECTED_HEADER_SIZE)
+    )
     header = None if restored is None else parse_header(restored.data)
     if restored is None or header is None:
         return None
-    if header.container_size > algorithm.largest_container(sound.frames):
+    if header.container_size > algorithm.largest_container(sound.frames, header.encrypted):
         raise DamagedMessageError("The hidden message is damaged: it is longer than the audio file.")
     return header, restored.strain
 
 
 def read_container(sound: Sound, algorithm: SignalAlgorithm, header: Header) -> Restored:
-    """Read and correct the container that a header describes."""
-    size = protected_size(header.container_size) - PROTECTED_HEADER_SIZE
-    protected = read_hidden_bytes(sound, algorithm, PROTECTED_HEADER_SIZE, size)
+    """Read and correct the container that a header describes, without what the prefix holds."""
+    stored = algorithm.stored_size(header.container_size)
+    size = protected_size(stored) - PROTECTED_HEADER_SIZE
+    protected = read_hidden_bytes(sound, algorithm, algorithm.prefix_size + PROTECTED_HEADER_SIZE, size)
     if len(protected) < size:
         raise DamagedMessageError("The audio file ends before the hidden message does.")
-    body = restore_body(protected, header.container_size - HEADER_SIZE)
+    body = restore_body(protected, stored - HEADER_SIZE)
     return Restored(header.to_bytes() + body.data, body.strain)
 
 
@@ -141,7 +146,7 @@ def changed_pieces(
         for channel in range(original.shape[1]):
             known = to_numbers(original[start:end, channel])
             sound = np.concatenate([np.zeros(history - (first - start)), known])
-            changed: Numbers = sound[history:] + level * algorithm.make_change(sound, shared)
+            changed: Numbers = sound[history:] + algorithm.change(sound, shared, level)
             yield changed
 
 
@@ -187,6 +192,11 @@ def make_quieter(audio: AudioData, first_frame: int, gain: float) -> None:
         piece[:] = to_stored(gain * to_numbers(piece), audio.sample_width)
 
 
+def samples_algorithms(earlier: tuple[Algorithm | SignalAlgorithm, ...]) -> tuple[Algorithm, ...]:
+    """Return the algorithms that hide bits in samples."""
+    return tuple(algorithm for algorithm in earlier if isinstance(algorithm, Algorithm))
+
+
 def has_old_marker(audio: AudioData, earlier: tuple[Algorithm, ...]) -> bool:
     """Say whether a message of an earlier algorithm would be detected."""
     for algorithm in earlier:
@@ -212,35 +222,86 @@ def hide_old_markers(audio: AudioData, earlier: tuple[Algorithm, ...]) -> None:
             audio.frames[position] ^= 1
 
 
-def read_back(audio: AudioData, container: bytes, algorithm: SignalAlgorithm) -> float | None:
-    """Return how hard it is to read the container from the changed sound, or None if it is impossible."""
+def read_prefix(sound: Sound, algorithm: SignalAlgorithm, prefix: bytes) -> float | None:
+    """Return how hard it is to read the prefix back, or None if it does not come back the same."""
+    if not prefix:
+        return 0.0
+    restored = restore(read_hidden_bytes(sound, algorithm, 0, len(prefix)), FEWEST_PARITY)
+    if restored is None or restored.data != prefix[:-FEWEST_PARITY]:
+        return None
+    return restored.strain
+
+
+def read_back(
+    audio: AudioData, container: bytes, algorithm: SignalAlgorithm, prefix: bytes = b""
+) -> float | None:
+    """Return how hard the prefix and container are to read from the changed sound, or None if impossible."""
     sound = sound_in_memory(audio)
     try:
+        prefix_strain = read_prefix(sound, algorithm, prefix)
         found = find_header(sound, algorithm)
-        if found is None:
+        if prefix_strain is None or found is None:
             return None
         header, strain = found
         restored = read_container(sound, algorithm, header)
     except StegoError:
         return None
-    return max(strain, restored.strain) if restored.data == container else None
+    return max(prefix_strain, strain, restored.strain) if restored.data == container else None
 
 
-def embed_container(audio: AudioData, container: bytes, algorithm: SignalAlgorithm) -> float:
+def find_old_message(audio: AudioData, earlier: tuple[Algorithm | SignalAlgorithm, ...]) -> str | None:
+    """Return the name of an earlier algorithm for blocks that would still find a message, or None."""
+    sound = sound_in_memory(audio)
+    for algorithm in earlier:
+        if not isinstance(algorithm, SignalAlgorithm):
+            continue
+        try:
+            found = find_header(sound, algorithm) is not None
+        except StegoError:
+            found = True
+        if found:
+            return algorithm.name
+    return None
+
+
+def old_message_error(name: str) -> UnsuitableAudioError:
+    """Return the error for a result in which an older message would be found before the new one."""
+    error = UnsuitableAudioError(
+        f"This file already holds a message hidden with {name}, and it would still be found "
+        "before the new one, so nothing was saved."
+    )
+    error.add_note("Start from a file that never held a message, such as the original recording.")
+    return error
+
+
+def refuse_old_message(audio: AudioData, earlier: tuple[Algorithm | SignalAlgorithm, ...]) -> None:
+    """Refuse a result in which an older message would be found before the new one."""
+    name = find_old_message(audio, earlier)
+    if name is not None:
+        raise old_message_error(name)
+
+
+def embed_container(
+    audio: AudioData, container: bytes, algorithm: SignalAlgorithm, prefix: bytes = b""
+) -> float:
     """
     Put a container into the sound with the weakest level that can be read back well.
 
     If no level is comfortable, the strongest one is used if it can be read back at all.
 
+    :param container: The container, without what the prefix holds
+    :param prefix: Bytes hidden before it, as many as the algorithm says: data, then its 16 parity bytes
     :return: What every sample was multiplied by: 1, or less if the result would be too loud
     """
-    bits = list(bytes_to_bits(protect(container)))
+    if len(prefix) != algorithm.prefix_size:
+        raise ValueError(f"The prefix must have {algorithm.prefix_size} bytes, not {len(prefix)}.")
+    bits = list(bytes_to_bits(prefix + protect(container)))
     size = algorithm.changed_frames(len(bits)) * audio.channels * audio.sample_width
     original = bytes(audio.frames[:size])
     for level in algorithm.levels:
         gain = embed_bits(audio, original, bits, algorithm, level)
-        hide_old_markers(audio, algorithm.earlier)
-        strain = read_back(audio, container, algorithm)
+        hide_old_markers(audio, samples_algorithms(algorithm.earlier))
+        strain = read_back(audio, container, algorithm, prefix)
         if strain is not None and (strain <= COMFORTABLE_STRAIN or level == algorithm.levels[-1]):
             break
     else:
@@ -251,4 +312,5 @@ def embed_container(audio: AudioData, container: bytes, algorithm: SignalAlgorit
         )
     if gain < 1:
         make_quieter(audio, len(original) // (audio.channels * audio.sample_width), gain)
+    refuse_old_message(audio, algorithm.earlier)
     return gain

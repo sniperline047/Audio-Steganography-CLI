@@ -10,10 +10,10 @@ import pytest
 from conftest import ALL
 
 from audiosteg.cli.commands.explain import one_character
-from audiosteg.cli.commands.hide import SAMPLE_FILE
+from audiosteg.cli.commands.hide import SAMPLE_FILE, SAMPLE_FILES
 from audiosteg.cli.errors import UsageError
 
-NAMES = "lsb, lsb_2, lsb_4, lsb_matching, lsb_parity, lsb_keyed, echo"
+NAMES = "lsb, lsb_2, lsb_4, lsb_matching, lsb_parity, lsb_keyed, echo, spread_spectrum, phase"
 
 
 @pytest.mark.parametrize(
@@ -116,3 +116,18 @@ def test_files_that_cannot_be_used(
     result = run("explain", "lsb", *words)
     assert (result.code, result.output) == (1, "")
     assert reason in result.errors
+
+
+def test_the_longer_sample(run: Any, make_wav: Callable[..., Path]) -> None:
+    fields = json.loads(run("explain", "lsb", "--file", "sample_long", "--json").output)
+    assert fields["file"] == SAMPLE_FILES["sample_long"]
+    assert "samples of the longer included tune, " in run("explain", "lsb", "--file", "sample_long").output
+    make_wav(name="sample_long")
+    fields = json.loads(run("explain", "lsb", "--file", "./sample_long", "--json").output)
+    assert fields["file"] == "./sample_long"
+
+
+@pytest.mark.needs_signal
+def test_each_kind_of_algorithm_has_a_suitable_sample(run: Any) -> None:
+    files = {key: json.loads(run("explain", key, "--json").output)["file"] for key in ("lsb", "echo")}
+    assert files == {"lsb": SAMPLE_FILE, "echo": SAMPLE_FILES["sample_long"]}

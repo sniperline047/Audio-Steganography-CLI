@@ -1,10 +1,10 @@
 """The question before a file is inspected."""
 
-from audiosteg.cli.commands.hide import SAMPLE_WORD
+from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, SAMPLE_WORD
 from audiosteg.cli.guided.equivalent import command_line, option_safe
 from audiosteg.cli.guided.prompter import Prompter, Step
 
-SAMPLE_HELP = f"{SAMPLE_WORD} means the included tune"
+SAMPLE_HELP = f"{SAMPLE_WORD} and {LONG_SAMPLE_WORD} mean the included tunes"
 
 
 class InspectForm:

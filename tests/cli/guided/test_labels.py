@@ -2,8 +2,8 @@
 
 import pytest
 
+from audiosteg.algorithms.detection import PASSPHRASE_ONLY
 from audiosteg.algorithms.registry import ALGORITHMS
-from audiosteg.cli.commands.reveal import KEYED_ALGORITHM
 from audiosteg.cli.guided import explain_form, hide_form, reveal_form
 from audiosteg.cli.guided.labels import algorithm_choice, algorithm_label, explain_choice
 
@@ -36,7 +36,7 @@ def test_only_a_keyed_algorithm_needs_crypto_without_the_library(no_library: Non
 
 @pytest.mark.parametrize("key", ALGORITHMS)
 def test_only_an_algorithm_for_whole_blocks_needs_numpy_without_it(no_numpy: None, key: str) -> None:
-    needs = "Needs NumPy. " if key == "echo" else ""
+    needs = "Needs [signal]. " if key in ("echo", "spread_spectrum", "phase") else ""
     assert explain_choice(key).description == f"{needs}{ALGORITHMS[key].explanation}"
     assert algorithm_choice(key).description.startswith(needs)
 
@@ -69,6 +69,6 @@ def test_every_answered_line_fits_in_80_columns(
     lines = [
         *(f"? {hide_form.ALGORITHM_QUESTION} {algorithm_choice(key).title}" for key in ALGORITHMS),
         *(f"? {explain_form.ALGORITHM_QUESTION} {explain_choice(key).title}" for key in ALGORITHMS),
-        f"? {reveal_form.UNDETECTED_QUESTION} {algorithm_choice(KEYED_ALGORITHM).title}",
+        *(f"? {reveal_form.UNDETECTED_QUESTION} {algorithm_choice(key).title}" for key in PASSPHRASE_ONLY),
     ]
     assert {line: len(line) for line in lines if len(line) > 80} == {}

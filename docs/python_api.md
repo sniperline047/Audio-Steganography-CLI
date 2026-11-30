@@ -22,6 +22,8 @@ print(decode("private.wav", passphrase="correct horse battery staple"))
 
 `ECHO` (from `audiosteg.algorithms.echo`) is used like the others. `encode` reads the message back before it saves anything, and raises `UnsuitableAudioError` if the sound cannot carry it. Without NumPy, using `ECHO` raises `MissingLibraryError`, and `decode` without an algorithm does not look for its messages. NumPy is imported only when it is needed.
 
+`SPREAD_SPECTRUM` (from `audiosteg.algorithms.spread_spectrum`) and `PHASE` (from `audiosteg.algorithms.phase`) work the same way. With a passphrase, `SPREAD_SPECTRUM` also takes its patterns from it, so `decode` without an algorithm tries it after `LSB_KEYED`, only if there is a passphrase and no other message is detected. `encode` also raises `UnsuitableAudioError` if an older message of an algorithm for blocks that is detected first would still be found, and, for a message that only the passphrase finds (`LSB_KEYED`, or `SPREAD_SPECTRUM` with one), if any older message would still be detected.
+
 `encode` refuses to replace an existing output file unless you pass `overwrite=True`.
 
 Every error the package raises on purpose is a `StegoError`, except `ValueError` for a passphrase that is empty, contains a null character, or is not valid text, and `TypeError` for something that is not an algorithm:
@@ -31,12 +33,12 @@ Every error the package raises on purpose is a `StegoError`, except `ValueError`
 | `CapacityError` | The message does not fit |
 | `DamagedMessageError` | A message was found, but it was changed or cut off |
 | `InvalidMessageError` | The message is not valid text |
-| `MissingLibraryError` | An optional library is missing: encryption usually needs `pip install ".[crypto]"`, and `ECHO` needs `pip install ".[signal]"` |
+| `MissingLibraryError` | An optional library is missing: encryption usually needs `pip install ".[crypto]"`, and `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` need `pip install ".[signal]"` |
 | `NoMessageError` | No message was found, the passphrase of a keyed message is wrong, or a file with a keyed message was edited |
 | `NotEncryptedError` | A passphrase was given, but the message is not encrypted |
 | `PassphraseRequiredError` | The message is encrypted, or the algorithm always encrypts, and no passphrase was given |
 | `UnsafeOutputError` | The output path could damage another file |
-| `UnsuitableAudioError` | The sound is long enough, but the message could not be read back from it |
+| `UnsuitableAudioError` | The sound is long enough, but the message could not be read back from it, or an older message would be found first |
 | `UnsupportedFormatError` | The WAV file or the message format cannot be read |
 | `WrongPassphraseError` | Wrong passphrase, or the message was changed |
 

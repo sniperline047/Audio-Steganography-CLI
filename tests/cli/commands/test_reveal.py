@@ -11,6 +11,9 @@ from conftest import ALL, EVERY_KEY, noise_for
 from audiosteg import encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.cli.commands.reveal import passphrase_words
+from audiosteg.core import stego_file
+from audiosteg.errors import NoMessageError
 
 NOT_ENCRYPTED = "This message was not encrypted, so anyone could have written it.\n"
 ENCRYPTED = "This message was encrypted.\n"
@@ -110,11 +113,11 @@ def test_a_keyed_message_behind_an_echo_message_has_a_hint_that_is_true(
     echo, both = str(tmp_path / "echo.wav"), str(tmp_path / "both.wav")
     source = str(make_wav(frames=noise_for("echo")))
     encode(source, echo, "echo", ALGORITHMS["echo"], passphrase=echo_passphrase)
-    encode(echo, both, "hidden", ALGORITHMS["lsb_keyed"], passphrase="sesame")
+    stego_file.encode(echo, both, "hidden", ALGORITHMS["lsb_keyed"], passphrase="sesame")
     (tmp_path / "key.txt").write_text("sesame")
     result = run("reveal", "both.wav", "--passphrase_file", "key.txt")
     assert result.code == 1
-    assert "add -a lsb_keyed.\n" in result.errors
+    assert "add -a lsb_keyed or -a spread_spectrum.\n" in result.errors
     again = run("reveal", "both.wav", "--passphrase_file", "key.txt", "-a", "lsb_keyed")
     assert (again.code, again.output) == (0, "hidden")
 
@@ -131,7 +134,10 @@ def test_what_cannot_be_detected_without_numpy_is_said(
     make_wav()
     result = run("reveal", "input.wav")
     assert (result.code, result.output) == (1, "")
-    assert "Messages of echo cannot be detected here, because NumPy is missing." in result.errors
+    assert (
+        "Messages of echo, spread_spectrum, and phase cannot be detected here, because NumPy is missing."
+        in result.errors
+    )
     named = run("reveal", "input.wav", "-a", "echo", "--json")
     assert json.loads(named.output)["error"]["type"] == "missing_library"
 
@@ -374,16 +380,14 @@ def test_a_byte_order_mark_explains_a_keyed_message_that_is_not_found(
     assert (result.code, "byte order mark" in result.errors) == (1, True)
 
 
-HINT = "If it was hidden with lsb_keyed, add -p"
-
-
 def test_the_advice_to_add_a_passphrase_is_given_only_without_one(
     run: Any, make_wav: Callable[..., Path]
 ) -> None:
     path = make_wav(frames=b"\xff" * 800)
     plain = run("reveal", path)
-    assert HINT in plain.errors and "Check that this is the file" in plain.errors
-    assert HINT in json.loads(run("reveal", path, "--json").output)["error"]["hint"]
+    hint = f"If it was hidden with {passphrase_words()}, add -p"
+    assert hint in plain.errors and "Check that this is the file" in plain.errors
+    assert hint in json.loads(run("reveal", path, "--json").output)["error"]["hint"]
 
 
 @pytest.mark.needs_crypto
@@ -395,4 +399,74 @@ def test_the_advice_to_add_a_passphrase_is_not_given_with_one(
     for options in (["--passphrase_file", secret], ["-p"]):
         asks = {"hidden": ("sesame",), "terminals": ALL} if options == ["-p"] else {}
         result = run("reveal", make_wav(), *words, *options, **asks)
-        assert (result.code, HINT in result.errors, "Check that this" in result.errors) == (1, False, True)
+        hint = "add -p and the passphrase that hid it"
+        assert (result.code, hint in result.errors, "Check that this" in result.errors) == (1, False, True)
+
+
+def test_a_message_that_only_a_passphrase_finds_needs_one(make_wav: Callable[..., Path]) -> None:
+    from audiosteg.cli.commands.reveal import HiddenMessage, join_words, read_message
+
+    with pytest.raises(NoMessageError, match="No hidden message was found."):
+        read_message(HiddenMessage(str(make_wav()), None, True), None)
+    assert join_words(("a",)) == "a"
+    assert join_words(("a", "b"), "or") == "a or b"
+    assert join_words(("a", "b", "c")) == "a, b, and c"
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_passphrase_finds_a_message_whose_patterns_it_decides(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    output, key_file = tmp_path / "output.wav", tmp_path / "key.txt"
+    encode(
+        str(make_wav(frames=noise_for("spread_spectrum"))),
+        str(output),
+        "hidden",
+        ALGORITHMS["spread_spectrum"],
+        passphrase="sesame",
+    )
+    key_file.write_text("sesame\n")
+    for words in ([], ["-a", "spread_spectrum"]):
+        result = run("reveal", output, "--passphrase_file", key_file, "--json", *words)
+        assert json.loads(result.output)["algorithm"] == "spread_spectrum"
+    missing = run("reveal", output)
+    assert missing.code != 0
+    assert "lsb_keyed or spread_spectrum, add -p" in missing.errors
+    key_file.write_text("wrong\n")
+    assert "with this passphrase" in run("reveal", output, "--passphrase_file", key_file).errors
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_keyed_spread_message_is_not_hidden_behind_an_old_phase_one(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_wav(frames=noise_for("spread_spectrum"))
+    (tmp_path / "pw.txt").write_text("sesame\n")
+    assert run("hide", "input.wav", "-a", "phase", "-m", "OLD", "-o", "p.wav").code == 0
+    refused = run(
+        "hide", "p.wav", "-a", "spread_spectrum", "--passphrase_file", "pw.txt", "-m", "NEW", "-o", "p_ss.wav"
+    )
+    assert refused.code != 0
+    assert "already holds a message hidden with Phase (1 bit per 256 frames)" in refused.errors
+    assert "Start from a file that never held a message" in refused.errors
+    assert not (tmp_path / "p_ss.wav").exists()
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_the_hint_names_every_algorithm_that_only_a_passphrase_finds(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encode(str(make_wav(frames=noise_for("phase"))), str(tmp_path / "plain.wav"), "OLD", ALGORITHMS["phase"])
+    (tmp_path / "pw.txt").write_text("sesame\n")
+    result = run("reveal", "plain.wav", "--passphrase_file", "pw.txt")
+    assert (
+        "If you expect a message of lsb_keyed or spread_spectrum, which this file can hold too, "
+        in result.errors
+    )
+    assert "add -a lsb_keyed or -a spread_spectrum." in result.errors

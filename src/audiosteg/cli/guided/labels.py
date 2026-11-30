@@ -8,7 +8,7 @@ from audiosteg.core.signal_algorithm import SignalAlgorithm, has_numpy
 from audiosteg.errors import MissingLibraryError
 
 NEEDS_CRYPTO = "Needs [crypto]. "
-NEEDS_NUMPY = "Needs NumPy. "
+NEEDS_SIGNAL = "Needs [signal]. "
 
 
 def can_encrypt() -> bool:
@@ -26,7 +26,7 @@ def missing_library(key: str, encrypts: bool) -> str:
     if encrypts and algorithm.keyed and not can_encrypt():
         return NEEDS_CRYPTO
     if isinstance(algorithm, SignalAlgorithm) and not has_numpy():
-        return NEEDS_NUMPY
+        return NEEDS_SIGNAL
     return ""
 
 

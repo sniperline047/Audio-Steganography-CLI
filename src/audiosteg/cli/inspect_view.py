@@ -8,7 +8,7 @@ from audiosteg.cli.views import Rows, View, clean_for_json, count_word, display_
 
 CHANNEL_NAMES = {1: "1 (mono)", 2: "2 (stereo)"}
 NONE_DETECTED = "none detected"
-LIMITS = "Messages of lsb_keyed and of other tools cannot be detected."
+LIMITS = "Messages of lsb_keyed, of spread_spectrum with a passphrase, and of other tools cannot be detected."
 HEADER_ONLY = "Only the header of the message was read, so damage further on is not detected."
 
 
@@ -24,6 +24,8 @@ def describe_message(message: FoundMessage) -> str:
 
 def describe_estimate(capacity: Capacity) -> str:
     """Describe how much an algorithm may be able to hide, if the sound decides it."""
+    if capacity.empty_only:
+        return "an empty message only. Not every sound works."
     if capacity.plain == 0:
         return "none, the sound is too short"
     plain = count_word(capacity.plain, "byte")

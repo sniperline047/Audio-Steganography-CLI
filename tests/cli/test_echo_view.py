@@ -3,6 +3,7 @@
 import json
 import random
 import re
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -96,6 +97,12 @@ def test_each_step_waits(run: Any, noise: Path) -> None:
     result = run("explain", "echo", "--file", "noise.wav", "--step", stdin=b"\n" * 4, terminals=ALL)
     assert result.code == 0
     assert result.text.count("Press Enter to continue.") == 4
+
+
+def test_the_commands_to_try_work(run: Any) -> None:
+    lines = run("explain", "echo").output.split("Try it\n")[1].splitlines()
+    for line in lines:
+        assert run(*shlex.split(line)[1:]).code == 0
 
 
 def test_the_ruler_marks_the_delays() -> None:

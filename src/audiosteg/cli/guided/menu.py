@@ -10,11 +10,11 @@ from audiosteg.cli.commands.hide import SAMPLE_WORD, hide
 from audiosteg.cli.commands.inspect import inspect_file
 from audiosteg.cli.commands.verify import verify
 from audiosteg.cli.guided.compare_form import CompareForm
-from audiosteg.cli.guided.equivalent import path_word
+from audiosteg.cli.guided.equivalent import command_lines, path_word
 from audiosteg.cli.guided.explain_form import ExplainForm
 from audiosteg.cli.guided.hide_form import HideForm
 from audiosteg.cli.guided.inspect_form import InspectForm
-from audiosteg.cli.guided.prompter import EXPECTED_ERRORS, GoBack, Prompter
+from audiosteg.cli.guided.prompter import EXPECTED_ERRORS, GoBack, Prompter, note
 from audiosteg.cli.guided.reveal_form import RevealForm
 from audiosteg.cli.views import View
 
@@ -36,11 +36,13 @@ class Guide:
     def show_command(self, command: str | None) -> None:
         """Show the command that does the same."""
         if command is None:
-            self.view.note(
-                "The same command cannot be shown: a file name or another answer has unusual characters."
+            note(
+                self.view,
+                "The same command cannot be shown: a file name or another answer has unusual characters.",
             )
         else:
-            self.view.note(f"The same as a command: {command}")
+            for line in command_lines(command):
+                self.view.note(line)
 
     def hide(self) -> None:
         """Ask for a message and hide it."""

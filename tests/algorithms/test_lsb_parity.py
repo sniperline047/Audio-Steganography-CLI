@@ -13,6 +13,7 @@ from audiosteg.algorithms.detection import detect
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.algorithms.lsb_parity import LSB_PARITY
 from audiosteg.core.header import Header
+from audiosteg.core.stego_file import count_bytes
 
 CONTAINER = bytes.fromhex("4153544701000000000348c3a9a411cc3b")
 DIGITS = "".join(f"{byte:08b}" for byte in CONTAINER)
@@ -86,7 +87,7 @@ def test_the_exact_capacity(
     make_wav: Callable[..., Path], tmp_path: Path, samples: int, capacity: int
 ) -> None:
     source, output = make_wav(frames=bytes(samples)), tmp_path / "output.wav"
-    with pytest.raises(CapacityError, match=f"can hold {capacity} bytes"):
+    with pytest.raises(CapacityError, match=f"can hold {count_bytes(capacity)}"):
         encode(str(source), str(output), "x" * (capacity + 1), LSB_PARITY)
     encode(str(source), str(output), "x" * capacity, LSB_PARITY)
     assert decode(str(output), LSB_PARITY) == "x" * capacity

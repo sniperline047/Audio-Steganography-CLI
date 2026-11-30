@@ -4,7 +4,9 @@ from questionary import Choice
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands.hide import (
+    LONG_SAMPLE_WORD,
     SAMPLE_FILE,
+    SAMPLE_FILES,
     SAMPLE_WORD,
     HideRequest,
     check_output,
@@ -15,7 +17,7 @@ from audiosteg.cli.commands.hide import (
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
 from audiosteg.cli.guided.labels import algorithm_choice
-from audiosteg.cli.guided.prompter import GoBack, Prompter, Step
+from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.passphrase import ask_new_passphrase
 from audiosteg.cli.views import display_path
 from audiosteg.core import crypto
@@ -47,22 +49,23 @@ class HideForm:
         self.overwrite = False
 
     def ask_source(self) -> bool:
-        """Ask whether to use the sample."""
+        """Ask whether to use an included sample."""
         self.input_word = self.prompter.choose(
             "Which audio file?",
             [
                 Choice("The included sample (good for a first try)", value=SAMPLE_WORD),
                 Choice("A WAV file of mine", value=""),
+                Choice("The longer included tune (for echo, spread_spectrum, phase)", value=LONG_SAMPLE_WORD),
             ],
         )
         self.input_file = find_input(self.input_word)
-        if self.input_word == SAMPLE_WORD:
+        if self.input_word in SAMPLE_FILES:
             self.size = measure_input(self.input_file)
         return True
 
     def ask_input(self) -> bool:
-        """Ask for the input file if the sample is not used."""
-        if self.input_word == SAMPLE_WORD:
+        """Ask for the input file if no included sample is used."""
+        if self.input_word in SAMPLE_FILES:
             return False
         path = self.prompter.file("Path of the WAV file")
         self.size = measure_input(path)
@@ -108,11 +111,12 @@ class HideForm:
         keys = self.fitting(encrypted=False)
         short = self.too_short()
         if len(keys) + len(short) < len(ALGORITHMS):
-            self.prompter.view.note(
-                f"The message is too large for some algorithms. These can hold it: {', '.join(keys)}."
+            note(
+                self.prompter.view,
+                f"The message is too large for some algorithms. These can hold it: {', '.join(keys)}.",
             )
-        elif short:
-            self.prompter.view.note(f"The sound is too short for {', '.join(short)}.")
+        if short:
+            note(self.prompter.view, f"The sound is too short for {', '.join(short)}.")
         self.algorithm = self.prompter.choose(
             ALGORITHM_QUESTION, [algorithm_choice(key) for key in keys], instruction=FIRST_IF_UNSURE
         )
@@ -120,6 +124,13 @@ class HideForm:
         if self.is_keyed():
             crypto.check_available()
         return True
+
+    def passphrase_hint(self) -> str | None:
+        """Say what a passphrase does besides encrypting, if it does more."""
+        algorithm = ALGORITHMS[self.algorithm]
+        if isinstance(algorithm, SignalAlgorithm) and algorithm.pattern_from_passphrase:
+            return f"With {self.algorithm}, only the passphrase can find the message."
+        return None
 
     def is_keyed(self) -> bool:
         """Say whether the chosen algorithm always encrypts."""
@@ -133,13 +144,17 @@ class HideForm:
         try:
             crypto.check_available()
         except MissingLibraryError as error:
-            self.prompter.view.note(f"The message will not be encrypted. {error}")
+            note(self.prompter.view, f"The message will not be encrypted. {error}")
             return False
         self.encrypted = self.prompter.choose(
             "Encrypt the message?",
             [
                 Choice("No, anyone with the file can read it", value=False),
-                Choice("Yes, with a passphrase (it cannot be recovered)", value=True),
+                Choice(
+                    "Yes, with a passphrase (it cannot be recovered)",
+                    value=True,
+                    description=self.passphrase_hint(),
+                ),
             ],
         )
         if self.encrypted:

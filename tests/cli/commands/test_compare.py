@@ -17,7 +17,7 @@ from conftest import ALL, pack
 from audiosteg.analysis import difference
 from audiosteg.cli import player
 from audiosteg.cli.commands.compare import DETAILS_HINT, PLAY_HINT, gain_number, number, width_number
-from audiosteg.cli.commands.hide import SAMPLE_FILE
+from audiosteg.cli.commands.hide import SAMPLE_FILE, SAMPLE_FILES
 from audiosteg.cli.errors import UsageError
 
 SUMMARY = (
@@ -561,3 +561,13 @@ def test_the_hint_names_only_what_can_be_added(run: Any, pair: tuple[str, str], 
     played = run("compare", *pair, "--play", "original").errors
     assert DETAILS_HINT in played and PLAY_HINT not in played
     assert "To see every number" not in run("compare", *pair, "--show", "snr").errors
+
+
+def test_the_longer_sample(run: Any, tmp_path: Path) -> None:
+    assert run("hide", "sample_long", "-m", "x").code == 0
+    fields = json.loads(run("compare", "sample_long", "sample_long.stego.wav", "--json").output)
+    assert (fields["original"], fields["frames"]) == (SAMPLE_FILES["sample_long"], 1_693_440)
+    assert run("hide", "sample", "-m", "x").code == 0
+    output = SAMPLE_FILES["sample_long"]
+    result = run("compare", "sample", "sample.stego.wav", "--save_difference", output, "--force")
+    assert (result.code, "included sample" in result.errors) == (1, True)

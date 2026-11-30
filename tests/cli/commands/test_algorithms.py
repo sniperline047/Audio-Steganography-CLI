@@ -42,5 +42,7 @@ def test_json_describes_an_algorithm(run: Any) -> None:
         "lsb_parity": (8, False, None),
         "lsb_keyed": (1, True, None),
         "echo": (1024, False, None),
+        "spread_spectrum": (1024, False, None),
+        "phase": (256, False, None),
     }
-    assert [known["frames_per_bit"] for known in result["algorithms"]] == [None] * 6 + [1024]
+    assert [known["frames_per_bit"] for known in result["algorithms"]] == [None] * 6 + [1024, 1024, 256]

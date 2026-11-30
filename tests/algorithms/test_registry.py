@@ -15,8 +15,12 @@ from audiosteg.algorithms.lsb_four import LSB_4
 from audiosteg.algorithms.lsb_keyed import LSB_KEYED
 from audiosteg.algorithms.lsb_matching import LSB_MATCHING
 from audiosteg.algorithms.lsb_parity import LSB_PARITY
+from audiosteg.algorithms.phase import PHASE
 from audiosteg.algorithms.registry import ALGORITHMS, reading_key
+from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
 from audiosteg.analysis.inspection import inspect as look_at
+from audiosteg.core.signal_algorithm import SignalAlgorithm
+from audiosteg.errors import UnsuitableAudioError
 
 every_byte_algorithm = pytest.mark.parametrize(
     "algorithm",
@@ -34,6 +38,8 @@ def test_the_documented_names_and_the_order_of_detection_do_not_change() -> None
         ("lsb_parity", LSB_PARITY),
         ("lsb_keyed", LSB_KEYED),
         ("echo", ECHO),
+        ("spread_spectrum", SPREAD_SPECTRUM),
+        ("phase", PHASE),
     ]
 
 
@@ -45,7 +51,9 @@ def test_the_names_shown_to_people_do_not_change() -> None:
         "LSB matching (1 bit per sample)",
         "LSB parity (1 bit per 8 samples)",
         "LSB keyed (1 bit per sample, scattered)",
-        "Echo (1 bit per block of 1,024 frames)",
+        "Echo (1 bit per 1,024 frames)",
+        "Spread spectrum (1 bit per 1,024 frames)",
+        "Phase (1 bit per 256 frames)",
     ]
 
 
@@ -79,17 +87,33 @@ def test_every_algorithm_hides_and_reveals_a_message(
     assert decode(str(output), passphrase=passphrase) == "Hello 🎵"
 
 
+def is_sound(key: str) -> bool:
+    return isinstance(ALGORITHMS[key], SignalAlgorithm)
+
+
+def detected_before(first: str, second: str) -> bool:
+    return list(ALGORITHMS).index(first) < list(ALGORITHMS).index(second)
+
+
 @pytest.mark.parametrize("old", PLAIN_KEYS)
 @pytest.mark.parametrize("new", PLAIN_KEYS)
 def test_a_new_message_is_never_mistaken_for_an_older_one(
     make_wav: Callable[..., Path], tmp_path: Path, old: str, new: str
 ) -> None:
     first, second = tmp_path / "first.wav", tmp_path / "second.wav"
-    noise = noise_for(old) or noise_for(new)
+    noise = max(noise_for(old) or b"", noise_for(new) or b"", key=len) or None
     encode(str(make_wav(frames=noise)), str(first), "an older message", ALGORITHMS[old])
+    if is_sound(old) and is_sound(new) and detected_before(old, new):
+        with pytest.raises(
+            UnsuitableAudioError,
+            match=re.escape(f"already holds a message hidden with {ALGORITHMS[old].name}"),
+        ):
+            encode(str(first), str(second), "new", ALGORITHMS[new])
+        assert not second.exists()
+        return
     encode(str(first), str(second), "new", ALGORITHMS[new])
     assert decode(str(second)) == "new"
-    survives = [old] if old == "echo" != new else []
+    survives = [old] if is_sound(old) and old != new else []
     found = [message.algorithm for message in look_at(str(second)).messages]
     assert found == [reading_key(new), *survives]
 

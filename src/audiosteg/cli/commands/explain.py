@@ -5,13 +5,16 @@ import sys
 from collections.abc import Callable
 
 from audiosteg.algorithms.echo import EchoHiding
+from audiosteg.algorithms.phase import PhaseCoding
 from audiosteg.algorithms.registry import ALGORITHMS
-from audiosteg.cli.commands.hide import SAMPLE_WORD, find_input
+from audiosteg.algorithms.spread_spectrum import SpreadSpectrum
+from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, SAMPLE_WORD, find_input
 from audiosteg.cli.errors import UsageError
 from audiosteg.cli.options import algorithm_key, file_path
 from audiosteg.cli.questions import ask_line
 from audiosteg.cli.views import View
 from audiosteg.core.algorithm import Algorithm
+from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 HELP = "explain how an algorithm hides a character"
 EXAMPLES = """examples:
@@ -47,6 +50,11 @@ def wait_for_enter() -> None:
     ask_line(CONTINUE)
 
 
+def suitable_sample(key: str) -> str:
+    """Return the word of the sample that shows an algorithm well."""
+    return LONG_SAMPLE_WORD if isinstance(ALGORITHMS[key], SignalAlgorithm) else SAMPLE_WORD
+
+
 def explain_hiding(view: View, key: str, letter: str, path: str, pause: Callable[[], None] | None) -> None:
     """Hide a character in memory, in the way of the algorithm, and show how."""
     algorithm = ALGORITHMS[key]
@@ -61,13 +69,28 @@ def explain_hiding(view: View, key: str, letter: str, path: str, pause: Callable
 
         walkthrough = walk_through_echo(path, letter, algorithm)
         show_echo_walkthrough(view, key, path, walkthrough, algorithm, pause)
+    elif isinstance(algorithm, SpreadSpectrum):
+        from audiosteg.analysis.signal_walkthrough import walk_through_spread
+        from audiosteg.cli.signal_view import show_signal_walkthrough
+
+        show_signal_walkthrough(
+            view, key, path, walk_through_spread(path, letter, algorithm), algorithm, pause
+        )
+    else:
+        assert isinstance(algorithm, PhaseCoding)
+        from audiosteg.analysis.signal_walkthrough import walk_through_phase
+        from audiosteg.cli.signal_view import show_signal_walkthrough
+
+        show_signal_walkthrough(
+            view, key, path, walk_through_phase(path, letter, algorithm), algorithm, pause
+        )
 
 
 def explain(
     view: View,
     key: str | None,
     letter: str = DEFAULT_LETTER,
-    word: str = SAMPLE_WORD,
+    word: str | None = None,
     pause: Callable[[], None] | None = None,
 ) -> None:
     """
@@ -75,7 +98,7 @@ def explain(
 
     :param key: The name of the algorithm, or None to list them
     :param letter: The character to hide
-    :param word: The path of a WAV file, or the word sample
+    :param word: The path of a WAV file, the word of an included sample, or None for a suitable sample
     :param pause: Function that is called between the steps
     """
     from audiosteg.cli.explain_view import show_list
@@ -83,15 +106,14 @@ def explain(
     if key is None:
         show_list(view)
     else:
-        explain_hiding(view, key, letter, find_input(word), pause)
+        explain_hiding(view, key, letter, find_input(word or suitable_sample(key)), pause)
 
 
 def run(args: argparse.Namespace, view: View) -> int:
     """Run the command. Return the exit code."""
     check_options(args)
     letter = DEFAULT_LETTER if args.letter is None else args.letter
-    word = SAMPLE_WORD if args.file is None else args.file
-    explain(view, args.algorithm, letter, word, wait_for_enter if args.step else None)
+    explain(view, args.algorithm, letter, args.file, wait_for_enter if args.step else None)
     return 0
 
 
@@ -111,6 +133,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help=f"the character to hide (default: {DEFAULT_LETTER})",
     )
     parser.add_argument(
-        "--file", type=file_path, metavar="FILE", help="take the samples from this WAV file (default: sample)"
+        "--file",
+        type=file_path,
+        metavar="FILE",
+        help="take the samples from this WAV file (default: an included tune)",
     )
     parser.add_argument("--step", action="store_true", help="wait for Enter after each step")

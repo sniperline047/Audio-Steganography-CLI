@@ -2,24 +2,25 @@
 
 from questionary import Choice
 
-from audiosteg.algorithms.detection import undetectable_here
+from audiosteg.algorithms.detection import passphrase_only_here, undetectable_here
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands.reveal import (
-    KEYED_ALGORITHM,
     HiddenMessage,
     find_message,
     not_checked,
+    passphrase_words,
     read_message,
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
 from audiosteg.cli.guided.labels import algorithm_choice
-from audiosteg.cli.guided.prompter import GoBack, Prompter, Step
+from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.results import RevealResult
 from audiosteg.core import crypto
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.errors import NoMessageError, WrongPassphraseError
 
 ANOTHER_FILE = ""
+EVERY_ONE = " every"
 UNDETECTED_QUESTION = "How was it hidden?"
 TRY_ANOTHER = "Try another passphrase"
 
@@ -54,20 +55,22 @@ class RevealForm:
         """Ask how a message may be hidden if none was detected."""
         if self.detected:
             return False
-        maybe = f"No message was detected. {KEYED_ALGORITHM} may have made this file."
-        self.prompter.view.note(" ".join([maybe, *not_checked(undetectable_here())]))
+        maybe = f"No message was detected. {passphrase_words()} may have made this file with a passphrase."
+        note(self.prompter.view, " ".join([maybe, *not_checked(undetectable_here())]))
         key = self.prompter.choose(
             UNDETECTED_QUESTION,
             [
-                Choice("Not sure: choose another file", value=ANOTHER_FILE),
-                algorithm_choice(KEYED_ALGORITHM),
+                Choice("Not sure: try my passphrase with each of them", value=EVERY_ONE),
+                Choice("Choose another file", value=ANOTHER_FILE),
+                *(algorithm_choice(key) for key in passphrase_only_here()),
             ],
         )
         if key == ANOTHER_FILE:
             raise GoBack
         self.result = None
         crypto.check_available()
-        self.hidden = find_message(self.file, algorithm=key)
+        chosen = None if key == EVERY_ONE else key
+        self.hidden = find_message(self.file, algorithm=chosen, has_passphrase=True)
         return True
 
     def ask_passphrase(self) -> bool:
@@ -82,22 +85,24 @@ class RevealForm:
             except NoMessageError as error:
                 self.prompter.view.show_error(error, None, 1)
                 for sentence in not_checked(undetectable_here()):
-                    self.prompter.view.note(sentence)
+                    note(self.prompter.view, sentence)
                 self.prompter.choose("What next?", [Choice(TRY_ANOTHER)])
             except WrongPassphraseError as error:
-                if not isinstance(ALGORITHMS.get(self.hidden.algorithm), SignalAlgorithm):
+                if self.hidden.algorithm is None or not isinstance(
+                    ALGORITHMS[self.hidden.algorithm], SignalAlgorithm
+                ):
                     raise
                 self.prompter.view.show_error(error, None, 1)
                 self.ask_other_message()
 
     def ask_other_message(self) -> None:
-        """Ask whether the passphrase is meant for a keyed message, which the sound can hold too."""
-        keyed = f"Look for a message of {KEYED_ALGORITHM} in this file"
-        key = self.prompter.choose(
-            "What next?", [Choice(TRY_ANOTHER, value=""), Choice(keyed, value=KEYED_ALGORITHM)]
-        )
-        if key == KEYED_ALGORITHM:
-            self.hidden, self.detected = find_message(self.file, algorithm=key), False
+        """Ask whether the passphrase is meant for a message that only it finds, which can be there too."""
+        others = [
+            Choice(f"Look for a message of {key} in this file", value=key) for key in passphrase_only_here()
+        ]
+        key = self.prompter.choose("What next?", [Choice(TRY_ANOTHER, value=""), *others])
+        if key:
+            self.hidden, self.detected = find_message(self.file, algorithm=key, has_passphrase=True), False
 
     def read(self) -> RevealResult | None:
         """Return the message, or None if no question was answered."""
@@ -118,5 +123,5 @@ class RevealForm:
         """Return the same command without the expected message and the passphrase, which it asks for."""
         words = ["audiosteg", name, path_word(self.file)]
         if self.hidden is not None and not self.detected:
-            words += ["-a", self.hidden.algorithm]
+            words += ["-p"] if self.hidden.algorithm is None else ["-a", self.hidden.algorithm]
         return command_line(*words)

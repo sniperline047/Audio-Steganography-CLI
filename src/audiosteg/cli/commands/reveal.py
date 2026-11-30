@@ -3,7 +3,13 @@
 import argparse
 from dataclasses import dataclass
 
-from audiosteg.algorithms.detection import decode, detect, undetectable_here
+from audiosteg.algorithms.detection import (
+    decode,
+    decode_with_passphrase,
+    detect,
+    passphrase_only_here,
+    undetectable_here,
+)
 from audiosteg.algorithms.registry import ALGORITHMS, reading_key
 from audiosteg.cli.errors import NO_MESSAGE_HINT
 from audiosteg.cli.options import add_reading_options, file_path, passphrase_source
@@ -12,7 +18,7 @@ from audiosteg.cli.results import RevealResult
 from audiosteg.cli.views import View
 from audiosteg.core import crypto
 from audiosteg.core.signal_algorithm import SignalAlgorithm
-from audiosteg.core.stego_file import read_header
+from audiosteg.core.stego_file import has_passphrase_pattern, read_header
 from audiosteg.core.wav_io import open_pcm_wav
 from audiosteg.errors import NoMessageError, NotEncryptedError, WrongPassphraseError
 
@@ -22,7 +28,18 @@ EXAMPLES = """examples:
   audiosteg reveal song.stego.wav > message.txt
   audiosteg reveal song.stego.wav --passphrase_file key.txt
 """
-KEYED_ALGORITHM = next(key for key, known in ALGORITHMS.items() if known.keyed)
+
+
+def join_words(words: tuple[str, ...], last: str = "and") -> str:
+    """Return words as a list in a sentence, such as "a, b, and c"."""
+    if len(words) < 3:
+        return f" {last} ".join(words)
+    return f"{', '.join(words[:-1])}, {last} {words[-1]}"
+
+
+def passphrase_words() -> str:
+    """Return the names of the algorithms whose messages only a passphrase finds here, as in a sentence."""
+    return join_words(passphrase_only_here(), "or")
 
 
 def not_checked(keys: tuple[str, ...]) -> list[str]:
@@ -30,7 +47,7 @@ def not_checked(keys: tuple[str, ...]) -> list[str]:
     if not keys:
         return []
     return [
-        f"Messages of {' and '.join(keys)} cannot be detected here, because NumPy is missing. "
+        f"Messages of {join_words(keys)} cannot be detected here, because NumPy is missing. "
         'To install it, run: pip install ".[signal]"'
     ]
 
@@ -40,7 +57,7 @@ class HiddenMessage:
     """Where a message is, or may be, and how to read it."""
 
     file: str
-    algorithm: str
+    algorithm: str | None
     encrypted: bool
 
 
@@ -51,13 +68,15 @@ def find_message(file: str, algorithm: str | None = None, has_passphrase: bool =
     :param file: Path to the encoded audio file
     :param algorithm: The name of the algorithm, or None to detect it
     :param has_passphrase: Whether there is a passphrase to try if no message is detected
-    :return: How to read the message
+    :return: How to read the message. Without an algorithm, every one that only a passphrase finds is tried.
     """
     if algorithm is not None and ALGORITHMS[algorithm].keyed:
         with open_pcm_wav(file):
             return HiddenMessage(file, algorithm, encrypted=True)
     if algorithm is not None:
         header = read_header(file, ALGORITHMS[algorithm])
+        if header is None and has_passphrase_pattern(ALGORITHMS[algorithm]):
+            return HiddenMessage(file, algorithm, encrypted=True)
         if header is None:
             error = NoMessageError(f"No message hidden with {algorithm} was found.")
             error.add_note("To detect the algorithm, leave out -a.")
@@ -65,11 +84,11 @@ def find_message(file: str, algorithm: str | None = None, has_passphrase: bool =
         return HiddenMessage(file, reading_key(algorithm), encrypted=header.encrypted)
     detected = detect(file)
     if detected is None and has_passphrase:
-        return HiddenMessage(file, KEYED_ALGORITHM, encrypted=True)
+        return HiddenMessage(file, None, encrypted=True)
     if detected is None:
         error = NoMessageError("No hidden message was found.")
         error.add_note(NO_MESSAGE_HINT)
-        error.add_note(f"If it was hidden with {KEYED_ALGORITHM}, add -p and the passphrase that hid it.")
+        error.add_note(f"If it was hidden with {passphrase_words()}, add -p and the passphrase that hid it.")
         for sentence in not_checked(undetectable_here()):
             error.add_note(sentence)
         raise error
@@ -79,16 +98,21 @@ def find_message(file: str, algorithm: str | None = None, has_passphrase: bool =
 
 def read_message(hidden: HiddenMessage, passphrase: str | None) -> RevealResult:
     """Read a message."""
+    if hidden.algorithm is None:
+        if passphrase is None:
+            raise NoMessageError("No hidden message was found.")
+        key, message = decode_with_passphrase(hidden.file, passphrase)
+        return RevealResult(hidden.file, key, True, message)
     message = decode(hidden.file, ALGORITHMS[hidden.algorithm], passphrase=passphrase)
     return RevealResult(hidden.file, hidden.algorithm, passphrase is not None, message)
 
 
 def add_keyed_hint(error: Exception, hidden: HiddenMessage) -> None:
     """Say how to read a keyed message in a file that also holds one in its sound."""
-    if isinstance(ALGORITHMS.get(hidden.algorithm), SignalAlgorithm):
+    if hidden.algorithm is not None and isinstance(ALGORITHMS[hidden.algorithm], SignalAlgorithm):
         error.add_note(
-            f"If you expect a message of {KEYED_ALGORITHM}, which this file can hold too, "
-            f"add -a {KEYED_ALGORITHM}."
+            f"If you expect a message of {passphrase_words()}, which this file can hold too, "
+            f"add {join_words(tuple(f'-a {key}' for key in passphrase_only_here()), 'or')}."
         )
 
 

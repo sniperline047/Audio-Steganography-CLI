@@ -6,6 +6,8 @@ from audiosteg.algorithms.lsb_four import LSB_4
 from audiosteg.algorithms.lsb_keyed import LSB_KEYED
 from audiosteg.algorithms.lsb_matching import LSB_MATCHING
 from audiosteg.algorithms.lsb_parity import LSB_PARITY
+from audiosteg.algorithms.phase import PHASE
+from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
@@ -17,6 +19,8 @@ ALGORITHMS: dict[str, Algorithm | SignalAlgorithm] = {
     "lsb_parity": LSB_PARITY,
     "lsb_keyed": LSB_KEYED,
     "echo": ECHO,
+    "spread_spectrum": SPREAD_SPECTRUM,
+    "phase": PHASE,
 }
 
 

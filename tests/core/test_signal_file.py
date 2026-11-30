@@ -193,7 +193,7 @@ def test_the_weakest_comfortable_level_is_used_and_the_last_only_if_it_must(
 
     answers = iter(strains)
     monkeypatch.setattr(signal_file, "embed_bits", embed_bits)
-    monkeypatch.setattr(signal_file, "read_back", lambda audio, container, algorithm: next(answers))
+    monkeypatch.setattr(signal_file, "read_back", lambda audio, container, algorithm, prefix: next(answers))
     audio = AudioData(1, 2, 8000, bytearray(2000))
     if used is None:
         with pytest.raises(UnsuitableAudioError):
@@ -416,3 +416,22 @@ def test_a_body_that_ends_early_in_a_file_that_hides_it(
     path = damaged_copy(output, "cut.wav", lambda data: data.__delitem__(slice(len(data) - 2, None)))
     with pytest.raises(DamagedMessageError, match="ends before the hidden message does"):
         decode(path, ECHO)
+
+
+def test_an_older_message_that_is_damaged_also_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
+
+    audio = AudioData(1, 2, 8000, bytearray(pack(noise(60 * 8 * BLOCK, 16), 16)))
+    original = signal_file.find_header
+
+    def damaged(sound: Any, algorithm: Any) -> Any:
+        if algorithm is ECHO:
+            raise DamagedMessageError("The hidden message is damaged.")
+        return original(sound, algorithm)
+
+    monkeypatch.setattr(signal_file, "find_header", damaged)
+    assert signal_file.find_old_message(audio, (LSB, ECHO)) == ECHO.name
+    with pytest.raises(UnsuitableAudioError, match="Start from a file that never held a message") as caught:
+        signal_file.refuse_old_message(audio, SPREAD_SPECTRUM.earlier)
+    assert "Echo (1 bit per 1,024 frames)" in str(caught.value)
+    assert signal_file.find_old_message(audio, (LSB, LSB_2)) is None

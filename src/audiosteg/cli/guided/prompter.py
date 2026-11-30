@@ -2,6 +2,7 @@
 
 import os
 import sys
+import textwrap
 from collections.abc import Callable
 from typing import Any
 
@@ -44,6 +45,20 @@ class GoBack(Exception):
 
 
 BACK = Choice("Back", value=GoBack)
+WIDTH = 80
+
+
+def fit_lines(text: str) -> list[str]:
+    """Split text into lines of at most 80 columns, between words. A longer word keeps its own line."""
+    return textwrap.wrap(text, WIDTH, break_long_words=False, break_on_hyphens=False) or [""]
+
+
+def note(view: View, text: str) -> None:
+    """Write a note of the guided mode, in lines that fit 80 columns."""
+    for line in fit_lines(text):
+        view.note(line)
+
+
 INSTRUCTION = "(arrow keys, then Enter)"
 
 

@@ -17,7 +17,7 @@ from audiosteg.algorithms.lsb_four import LSB_4
 from audiosteg.algorithms.lsb_keyed import LSB_KEYED
 from audiosteg.algorithms.lsb_matching import LSB_MATCHING
 from audiosteg.algorithms.registry import ALGORITHMS
-from audiosteg.core import crypto
+from audiosteg.core import crypto, stego_file
 from audiosteg.core.header import Header
 from audiosteg.errors import (
     DamagedMessageError,
@@ -25,6 +25,7 @@ from audiosteg.errors import (
     NoMessageError,
     NotEncryptedError,
     PassphraseRequiredError,
+    UnsuitableAudioError,
     UnsupportedFormatError,
     WrongPassphraseError,
 )
@@ -247,7 +248,7 @@ def test_a_message_of_lsb_matching_is_found_as_lsb(make_wav: Callable[..., Path]
 
 
 @pytest.mark.needs_crypto
-def test_an_old_lsb_4_message_can_stay_visible_below_a_keyed_one(
+def test_an_old_lsb_4_message_that_stays_visible_below_a_keyed_one_is_refused(
     make_wav: Callable[..., Path], tmp_path: Path, fast_scrypt: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     old, new = str(tmp_path / "old.wav"), str(tmp_path / "new.wav")
@@ -256,7 +257,9 @@ def test_an_old_lsb_4_message_can_stay_visible_below_a_keyed_one(
     digits = "".join(f"{nibble:04b}"[3] for byte in header for nibble in (byte >> 4, byte & 15))
     salt = int(digits.ljust(128, "0"), 2).to_bytes(16, "big")
     monkeypatch.setattr(crypto, "new_salt", lambda: salt)
-    encode(old, new, "hidden", LSB_KEYED, passphrase="sesame")
+    with pytest.raises(UnsuitableAudioError, match="Enhanced LSB"):
+        encode(old, new, "hidden", LSB_KEYED, passphrase="sesame")
+    stego_file.encode(old, new, "hidden", LSB_KEYED, passphrase="sesame")
     with pytest.raises(NotEncryptedError):
         decode(new, passphrase="sesame")
     assert decode(new, LSB_KEYED, passphrase="sesame") == "hidden"
@@ -264,12 +267,12 @@ def test_an_old_lsb_4_message_can_stay_visible_below_a_keyed_one(
 
 @pytest.mark.needs_crypto
 @pytest.mark.needs_signal
-def test_an_echo_message_is_found_before_a_keyed_one_is_tried(
+def test_an_echo_message_in_an_older_file_is_found_before_a_keyed_one_is_tried(
     make_wav: Callable[..., Path], tmp_path: Path, fast_scrypt: None
 ) -> None:
     echo, both = str(tmp_path / "echo.wav"), str(tmp_path / "both.wav")
     encode(str(make_wav(frames=noise_for("echo"))), echo, "echo", ECHO)
-    encode(echo, both, "hidden", LSB_KEYED, passphrase="sesame")
+    stego_file.encode(echo, both, "hidden", LSB_KEYED, passphrase="sesame")
     assert decode(both) == "echo"
     with pytest.raises(NotEncryptedError):
         decode(both, passphrase="sesame")
@@ -288,7 +291,7 @@ def test_numpy_is_needed_only_after_the_others_found_nothing(
     monkeypatch.setitem(sys.modules, "numpy", None)
     assert decode(str(plain)) == "hidden"
     assert detect(str(echo)) is None
-    assert undetectable_here() == ("echo",)
+    assert undetectable_here() == ("echo", "spread_spectrum", "phase")
     with pytest.raises(NoMessageError):
         decode(str(echo))
     with pytest.raises(MissingLibraryError, match="signal"):
@@ -299,3 +302,47 @@ def test_numpy_is_needed_only_after_the_others_found_nothing(
 
 def test_there_is_one_keyed_algorithm_to_try() -> None:
     assert [known for known in ALGORITHMS.values() if known.keyed] == [LSB_KEYED]
+
+
+@pytest.mark.needs_signal
+@pytest.mark.needs_crypto
+@pytest.mark.parametrize(
+    ("old", "new"), [("phase", "spread_spectrum"), ("echo", "lsb_keyed"), ("spread_spectrum", "lsb_keyed")]
+)
+def test_a_message_only_a_passphrase_finds_is_never_hidden_behind_a_detected_one(
+    make_wav: Callable[..., Path], tmp_path: Path, fast_scrypt: None, old: str, new: str
+) -> None:
+    from audiosteg.algorithms.registry import ALGORITHMS
+
+    first, second = tmp_path / "first.wav", tmp_path / "second.wav"
+    encode(str(make_wav(frames=noise_for("spread_spectrum"))), str(first), "OLD", ALGORITHMS[old])
+    with pytest.raises(UnsuitableAudioError, match="Start from a file") as caught:
+        encode(str(first), str(second), "NEW", ALGORITHMS[new], passphrase="sesame")
+    assert ALGORITHMS[old].name in str(caught.value)
+    assert not second.exists()
+    stego_file.encode(str(first), str(second), "NEW", ALGORITHMS[new], passphrase="sesame")
+    assert decode(str(second)) == "OLD"
+
+
+@pytest.mark.needs_signal
+@pytest.mark.needs_crypto
+def test_a_message_only_a_passphrase_finds_is_hidden_in_a_clean_file(
+    make_wav: Callable[..., Path], tmp_path: Path, fast_scrypt: None
+) -> None:
+    from audiosteg.algorithms.registry import ALGORITHMS
+
+    output = tmp_path / "output.wav"
+    encode(
+        str(make_wav(frames=noise_for("spread_spectrum"))),
+        str(output),
+        "NEW",
+        ALGORITHMS["spread_spectrum"],
+        passphrase="sesame",
+    )
+    assert detect(str(output)) is None
+    assert decode(str(output), passphrase="sesame") == "NEW"
+
+
+def test_only_the_algorithms_that_can_look_here_are_tried_with_a_passphrase(no_numpy: None) -> None:
+    assert detection.passphrase_only_here() == ("lsb_keyed",)
+    assert detection.PASSPHRASE_ONLY == ("lsb_keyed", "spread_spectrum")

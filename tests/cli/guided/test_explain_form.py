@@ -9,6 +9,7 @@ from conftest import ALL, marked
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.core.algorithm import Algorithm
+from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 EXPLAIN = ("What would you like to do?", DOWN * 5 + ENTER)
@@ -18,7 +19,11 @@ SAME = "The same as a command: "
 
 
 CHOICES = [
-    pytest.param(number, *marked(key).values, marks=marked(key).marks if key == "echo" else ())
+    pytest.param(
+        number,
+        *marked(key).values,
+        marks=marked(key).marks if isinstance(ALGORITHMS[key], SignalAlgorithm) else (),
+    )
     for number, key in enumerate(ALGORITHMS)
 ]
 
@@ -35,7 +40,7 @@ def test_every_algorithm(guide: Any, run: Any, number: int, key: str) -> None:
 def test_an_algorithm_without_its_library_is_explained(guide: Any, no_numpy: None) -> None:
     number = list(ALGORITHMS).index("echo")
     result = guide(EXPLAIN, (ALGORITHM, DOWN * number + ENTER), (ALGORITHM, CTRL_C), leave=False)
-    assert "echo: Echo (1 bit per block of 1,024 frames)" in result.text
+    assert "echo: Echo (1 bit per 1,024 frames)" in result.text
     assert "Error: This algorithm needs an optional library (NumPy)." in result.text
     assert "lsb_keyed: " in result.text
 
@@ -63,7 +68,7 @@ def test_the_command_really_does_the_same(guide: Any, run: Any, letter: str) -> 
 def test_a_character_that_cannot_be_shown(guide: Any) -> None:
     result = guide(EXPLAIN, (ALGORITHM, ENTER), (LETTER, f"‮{ENTER}"))
     assert "The character '\\u202e' is 3 bytes" in result.text
-    assert "another answer has unusual characters" in result.text
+    assert "another answer has unusual characters" in " ".join(result.text.split())
 
 
 def test_a_wrong_answer_is_asked_again(guide: Any) -> None:

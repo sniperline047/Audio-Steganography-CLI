@@ -11,6 +11,7 @@ import pytest
 
 from audiosteg import Algorithm, decode, encode
 from audiosteg.algorithms.lsb import LSB, LSB_2
+from audiosteg.core.stego_file import count_bytes
 from audiosteg.errors import CapacityError, NoMessageError
 
 CONTAINER = bytes.fromhex("4153544701000000000348c3a9a411cc3b")
@@ -100,7 +101,7 @@ def test_exact_capacity_fits_and_one_byte_more_does_not(
     source = make_wav(frames=bytes(samples))
     output = tmp_path / "output.wav"
     capacity = samples * algorithm.bits_per_byte // 8 - OVERHEAD
-    with pytest.raises(CapacityError, match=f"can hold {capacity} bytes"):
+    with pytest.raises(CapacityError, match=f"can hold {count_bytes(capacity)}"):
         encode(str(source), str(output), "x" * (capacity + 1), algorithm)
     assert not output.exists()
     encode(str(source), str(output), "x" * capacity, algorithm)
@@ -126,7 +127,7 @@ def test_exact_encrypted_capacity_fits_and_one_byte_more_does_not(
         frames=bytes(frames * channels * sample_width), channels=channels, sample_width=sample_width
     )
     output = tmp_path / "output.wav"
-    with pytest.raises(CapacityError, match=f"can hold {capacity} bytes"):
+    with pytest.raises(CapacityError, match=f"can hold {count_bytes(capacity)}"):
         encode(str(source), str(output), "x" * (capacity + 1), algorithm, passphrase="key")
     assert not output.exists()
     encode(str(source), str(output), "x" * capacity, algorithm, passphrase="key")

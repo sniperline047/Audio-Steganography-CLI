@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from conftest import ALL
 
-from audiosteg.cli.commands.hide import SAMPLE_FILE
+from audiosteg.cli.commands.hide import SAMPLE_FILE, SAMPLE_FILES
 from audiosteg.core import crypto
 
 
@@ -63,3 +63,12 @@ def test_errors(run: Any, tmp_path: Path, words: list[str], code: int, reason: s
     result = run("inspect", *words)
     assert (result.code, result.output) == (code, "")
     assert reason in result.errors
+
+
+def test_the_longer_sample(run: Any, make_wav: Callable[..., Path]) -> None:
+    fields = json.loads(run("inspect", "sample_long", "--json").output)
+    assert fields["file"] == SAMPLE_FILES["sample_long"]
+    (echo,) = [known for known in fields["capacity"] if known["algorithm"] == "echo"]
+    assert (echo["plain"], echo["encrypted"]) == (86, 46)
+    make_wav(name="sample_long")
+    assert json.loads(run("inspect", "./sample_long", "--json").output)["frames"] == 4008

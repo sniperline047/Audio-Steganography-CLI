@@ -71,10 +71,17 @@ def test_the_larger_sign_decides_the_bit() -> None:
         def make_change(self, sound: Any, shared: Any) -> Any:
             return sound
 
-        def find_signs(self, blocks: Any) -> Any:
-            return blocks
+        def find_signs(self, blocks: Any, first_block: int) -> Any:
+            return blocks + first_block
 
     signs = Signs("Test", 2, 0, 5, (1.0,))
     assert signs.read_bits(np.array([[1.0, 2.0], [2.0, 1.0], [0.0, 0.0], [-2.0, -1.0]])) == [1, 0, 0, 1]
+    assert signs.read_bits(np.array([[1.0, 2.0]]), first_block=7) == [1]
     assert signs.read_bits(np.zeros((0, 2))) == []
     assert signs.changed_frames(3) == 11
+    assert signs.change(np.array([1.0, -2.0]), np.zeros(0), 0.5).tolist() == [0.5, -1.0]
+    assert (signs.prefix_size, signs.stored_size(40), signs.pattern_from_passphrase) == (0, 40, False)
+    assert signs.largest_container(46 * 8 * 2, encrypted=True) == signs.largest_container(46 * 8 * 2) == 14
+    assert signs.needed_frames(14, encrypted=True) == signs.needed_frames(14) == 46 * 8 * 2
+    with pytest.raises(TypeError, match="Test has no pattern that a passphrase can decide"):
+        signs.with_pattern(b"key")

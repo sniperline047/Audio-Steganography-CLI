@@ -18,6 +18,7 @@ from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands import hide
 from audiosteg.cli.guided import hide_form
 from audiosteg.core import crypto
+from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.errors import MissingLibraryError
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
@@ -29,7 +30,22 @@ OUTPUT = "Output file [input.stego.wav]:"
 ENCRYPTION = "Encrypt the message?"
 PLAIN, ENCRYPTED = (ENCRYPTION, ENTER), (ENCRYPTION, DOWN + ENTER)
 OVERWRITE = "input.stego.wav already exists. Overwrite it?"
-COMMAND = re.compile("The same as a command: (.*)")
+
+
+def shown_command(text: str) -> str | None:
+    """Return the command that the guided mode shows, joined again if it is broken into lines."""
+    parts = text.split("The same as a command:", 1)
+    if len(parts) < 2:
+        return None
+    lines = parts[1].splitlines()
+    if lines[0].strip():
+        return lines[0].strip()
+    words = []
+    for line in lines[1:]:
+        words.append(line.strip().removesuffix("\\").strip())
+        if not line.rstrip().endswith("\\"):
+            break
+    return " ".join(words)
 
 
 def message(text: str) -> tuple[str, str]:
@@ -65,7 +81,7 @@ def test_back_from_every_question(guide: Any, make_wav: Callable[..., Path], tmp
     back = DOWN * 2 + ENTER
     result = guide(
         START,
-        ("Which audio file?", back),
+        ("Which audio file?", DOWN * 3 + ENTER),
         START,
         OWN_FILE,
         ("Path of the WAV file:", ESCAPE),
@@ -74,7 +90,10 @@ def test_back_from_every_question(guide: Any, make_wav: Callable[..., Path], tmp
         ("Message to hide:", ESCAPE),
         INPUT,
         message("one"),
-        ("Which algorithm?", DOWN * (len(ALGORITHMS) - 1) + ENTER),
+        (
+            "Which algorithm?",
+            DOWN * sum(not isinstance(known, SignalAlgorithm) for known in ALGORITHMS.values()) + ENTER,
+        ),
         message("two"),
         ("Which algorithm?", DOWN + ENTER),
         (ENCRYPTION, back),
@@ -124,7 +143,7 @@ def test_a_passphrase_is_forgotten_when_encryption_is_not_wanted_anymore(
         (OUTPUT, ENTER),
     )
     assert "no, anyone can read the message" in result.text
-    assert " -p" not in COMMAND.search(result.text)[1]
+    assert " -p" not in shown_command(result.text)
     assert decode(str(tmp_path / "input.stego.wav")) == "hidden"
 
 
@@ -170,7 +189,7 @@ def test_another_input_file_replaces_the_sample(
         PLAIN,
         ("Output file [sample.stego.wav]:", ENTER),
     )
-    assert COMMAND.search(result.text)[1] == "audiosteg hide sample -a lsb -o sample.stego.wav"
+    assert shown_command(result.text) == "audiosteg hide sample -a lsb -o sample.stego.wav"
     sample, copied = Path(hide.SAMPLE_FILE), tmp_path / "sample.stego.wav"
     assert copied.stat().st_size == sample.stat().st_size
 
@@ -312,7 +331,7 @@ def test_the_suggested_command_does_the_same(
         cwd=folders[0],
     )
     assert result.code == 0
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert "my message" not in command and "sésame" not in command
     words = words_of(command)
     assert ("--force" in words) is existing
@@ -339,7 +358,7 @@ def test_a_name_that_cannot_be_shown_leaves_the_command_out(
     )
     assert result.code == 0
     assert "The same command cannot be shown" in result.text
-    assert COMMAND.search(result.text) is None
+    assert shown_command(result.text) is None
     assert "gpj\\u202e.wav" in result.text
 
 
@@ -488,7 +507,7 @@ def test_a_keyed_algorithm_asks_for_a_passphrase_and_not_whether_to_encrypt(
     )
     assert result.code == 0
     assert decode(str(tmp_path / "input.stego.wav"), passphrase="sésame") == "hidden"
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert command == "audiosteg hide input.wav -a lsb_keyed -o input.stego.wav -p"
     again = run(
         *words_of(command)[1:],
@@ -527,7 +546,7 @@ def test_an_echo_is_hidden_and_the_command_does_the_same(
     output = tmp_path / "input.stego.wav"
     assert decode(str(output)) == "hidden"
     written = output.read_bytes()
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert command == "audiosteg hide input.wav -a echo -o input.stego.wav"
     assert run(*words_of(command)[1:], "--force", stdin=b"hidden").code == 0
     assert output.read_bytes() == written
@@ -536,14 +555,44 @@ def test_an_echo_is_hidden_and_the_command_does_the_same(
 def test_a_sound_that_is_too_short_for_echoes_is_not_called_a_large_message(
     guide: Any, make_wav: Callable[..., Path]
 ) -> None:
-    result = guide(START, SAMPLE, message("Hi"), ("Which algorithm?", CTRL_C), leave=False)
-    assert "The sound is too short for echo." in result.text
+    result = guide(
+        START,
+        SAMPLE,
+        message(""),
+        ("The message is empty", f"y{ENTER}"),
+        ("Which algorithm?", CTRL_C),
+        leave=False,
+    )
+    assert "The sound is too short for echo, spread_spectrum." in result.text
     assert "too large" not in result.text
     assert "echo: " not in result.text
+    result = guide(START, SAMPLE, message("Hi"), ("Which algorithm?", CTRL_C), leave=False)
+    assert "The sound is too short for echo, spread_spectrum." in result.text
+    assert "too large for some algorithms. These can hold it: lsb, lsb_2, lsb_4, lsb_matching," in " ".join(
+        result.text.split()
+    )
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x" * 600), ("Which algorithm?", CTRL_C), leave=False)
     assert "The message is too large for some algorithms. These can hold it: lsb, " in result.text
     assert "too short" not in result.text
+
+
+@pytest.mark.needs_signal
+def test_the_longer_sample_holds_an_echo_message(
+    guide: Any, run: Any, encryption: Callable[[bool], None], tmp_path: Path
+) -> None:
+    encryption(False)
+    longer = ("Which audio file?", DOWN * 2 + ENTER)
+    output = ("Output file [sample_long.stego.wav]:", ENTER)
+    result = guide(START, longer, message("hidden"), ECHO_NUMBER, output)
+    assert result.code == 0
+    written = tmp_path / "sample_long.stego.wav"
+    assert decode(str(written)) == "hidden"
+    content = written.read_bytes()
+    command = shown_command(result.text)
+    assert command == "audiosteg hide sample_long -a echo -o sample_long.stego.wav"
+    assert run(*words_of(command)[1:], "--force", stdin=b"hidden").code == 0
+    assert written.read_bytes() == content
 
 
 @pytest.mark.needs_signal
@@ -580,7 +629,7 @@ def test_an_echo_without_numpy_is_explained(
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x"), ECHO_NUMBER, FIRST_ALGORITHM, (OUTPUT, ENTER))
     assert 'To install it, run: pip install ".[signal]"' in result.text
-    assert "echo: Echo (1 bit per block of 1,024 frames)" in result.text
+    assert "echo: Echo (1 bit per 1,024 frames)" in result.text
     assert decode(str(tmp_path / "input.stego.wav")) == "x"
 
 
@@ -591,3 +640,18 @@ def test_a_keyed_algorithm_is_offered_only_for_a_message_that_fits_encrypted(
     make_wav(frames=bytes(800))
     result = guide(START, OWN_FILE, INPUT, message("x" * length), ("Which algorithm?", CTRL_C), leave=False)
     assert ("lsb_keyed" in result.text) is offered
+
+
+def test_the_passphrase_choice_says_what_it_does_for_spread_spectrum() -> None:
+    import io
+
+    from audiosteg.cli.guided.prompter import Prompter
+    from audiosteg.cli.views import View
+
+    form = hide_form.HideForm(Prompter(View(io.StringIO(), io.StringIO(), plain=True)))
+    form.algorithm = "spread_spectrum"
+    assert form.passphrase_hint() == "With spread_spectrum, only the passphrase can find the message."
+    assert len(f"  Description: {form.passphrase_hint()}") <= 80
+    for key in ("echo", "lsb", "lsb_keyed"):
+        form.algorithm = key
+        assert form.passphrase_hint() is None
