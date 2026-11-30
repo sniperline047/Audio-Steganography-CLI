@@ -25,7 +25,7 @@ from audiosteg.core import crypto
 from audiosteg.core.audio_format import MP3, WAV, copy_name, detect_format, output_format
 from audiosteg.core.header import container_overhead
 from audiosteg.core.message_codec import message_to_bytes
-from audiosteg.core.mp3_file import DEFAULT_BITRATE, check_bitrate, default_bitrate
+from audiosteg.core.mpeg_file import DEFAULT_BITRATE, check_bitrate, default_bitrate
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.stego_file import count_message_bytes, hide_message, message_fits, saves_mp3
 from audiosteg.core.wav_io import AudioSize, check_output_format, measure_input

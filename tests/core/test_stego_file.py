@@ -685,7 +685,7 @@ def noisy_wav(path: Path, frame_rate: int, channels: int = 1, seconds: float = 6
 
 
 @pytest.mark.needs_formats
-def test_an_mp3_file_needs_an_mp3_sample_rate_and_at_most_two_channels(tmp_path: Path) -> None:
+def test_an_mpeg_file_needs_an_mp3_sample_rate_and_at_most_two_channels(tmp_path: Path) -> None:
     odd = noisy_wav(tmp_path / "odd.wav", 44_000, seconds=1)
     with pytest.raises(UnsupportedFormatError, match="^MP3 files hold only the sample rates 8,000, "):
         encode(str(odd), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
@@ -798,14 +798,14 @@ def test_a_sound_that_cannot_carry_the_message_is_explained_as_before(tmp_path: 
 
 @pytest.mark.needs_formats
 def test_an_mp3_that_reads_wrong_or_damaged_is_not_exact() -> None:
-    from audiosteg.core import mp3_file
+    from audiosteg.core import mpeg_file
     from audiosteg.core.signal_file import embed_container
     from audiosteg.core.stego_file import read_back_mp3
     from audiosteg.core.wav_io import read_audio
 
     audio = read_audio(LONG_FILE)
     embed_container(audio, build_container(b"map", None), ALGORITHMS["phase"])  # type: ignore[arg-type]
-    decoded = mp3_file.decode(mp3_file.encode(audio, 192))
+    decoded = mpeg_file.decode(mpeg_file.encode(audio, 192))
     strain = read_back_mp3(decoded, b"map", ALGORITHMS["phase"], None)  # type: ignore[arg-type]
     assert strain is not None and strain <= 0.5
     assert read_back_mp3(decoded, b"other", ALGORITHMS["phase"], None) is None  # type: ignore[arg-type]
@@ -876,7 +876,7 @@ def test_wav_copies_of_the_algorithms_for_blocks_are_the_same_bytes_as_before_mp
 @pytest.mark.needs_crypto
 @pytest.mark.usefixtures("fast_scrypt")
 def test_an_mp3_with_an_encrypted_message_needs_the_right_passphrase() -> None:
-    from audiosteg.core import mp3_file
+    from audiosteg.core import mpeg_file
     from audiosteg.core.signal_file import embed_container
     from audiosteg.core.stego_file import read_back_mp3
     from audiosteg.core.wav_io import read_audio
@@ -884,6 +884,6 @@ def test_an_mp3_with_an_encrypted_message_needs_the_right_passphrase() -> None:
     audio = read_audio(LONG_FILE)
     right, wrong = crypto.passphrase_to_bytes("sesame"), crypto.passphrase_to_bytes("open")
     embed_container(audio, build_container(b"map", right), ALGORITHMS["phase"])  # type: ignore[arg-type]
-    decoded = mp3_file.decode(mp3_file.encode(audio, 192))
+    decoded = mpeg_file.decode(mpeg_file.encode(audio, 192))
     assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], right) is not None  # type: ignore[arg-type]
     assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], wrong) is None  # type: ignore[arg-type]

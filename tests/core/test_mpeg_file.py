@@ -1,4 +1,4 @@
-"""Tests for audiosteg/core/mp3_file.py."""
+"""Tests for audiosteg/core/mpeg_file.py."""
 
 import io
 import math
@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from audiosteg.core import mp3_file
+from audiosteg.core import mpeg_file
 from audiosteg.core.audio_format import MP3_RATES
-from audiosteg.core.mp3_file import (
+from audiosteg.core.mpeg_file import (
     allowed_bitrates,
     check_bitrate,
     compression_levels,
@@ -71,7 +71,7 @@ def snr(before: list[int], after: list[int]) -> float:
 
 
 @pytest.mark.parametrize("frame_rate", MP3_RATES)
-def test_each_bitrate_is_what_the_mp3_file_says(frame_rate: int) -> None:
+def test_each_bitrate_is_what_the_mpeg_file_says(frame_rate: int) -> None:
     import numpy as np
 
     sound = np.random.default_rng(1).normal(0, 3000, frame_rate // 4).astype("<i2")
@@ -80,7 +80,7 @@ def test_each_bitrate_is_what_the_mp3_file_says(frame_rate: int) -> None:
         assert frame_bitrate(encode(audio, kbps)) == kbps, (frame_rate, kbps)
 
 
-def test_the_bitrates_of_each_kind_of_mp3_file() -> None:
+def test_the_bitrates_of_each_kind_of_mpeg_file() -> None:
     assert allowed_bitrates(44_100) == list(MPEG1_KBPS[1:])
     assert allowed_bitrates(22_050) == list(MPEG2_KBPS[1:])
     assert allowed_bitrates(11_025) == [8, 16, 24, 32, 40, 48, 56, 64]
@@ -151,10 +151,10 @@ def test_the_same_sound_gives_the_same_bytes() -> None:
 
 
 def test_a_long_sound_is_encoded_a_block_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mp3_file, "BLOCK_FRAMES", 1000)
+    monkeypatch.setattr(mpeg_file, "BLOCK_FRAMES", 1000)
     audio = tone(22_050, 1, 5500)
     data = encode(audio, 64)
-    monkeypatch.setattr(mp3_file, "BLOCK_FRAMES", 1 << 16)
+    monkeypatch.setattr(mpeg_file, "BLOCK_FRAMES", 1 << 16)
     assert data == encode(audio, 64)
 
 

@@ -275,18 +275,18 @@ def dc_offset(change: Change, percent: float) -> Numbers:
 
 def mp3(change: Change, kbps: float) -> Numbers:
     """Save the sound as an MP3 file at a constant bitrate, and read it back as 16-bit samples."""
-    from audiosteg.core import mp3_file
+    from audiosteg.core import mpeg_file
     from audiosteg.core.audio_format import MP3, check_writable
 
     channels, rate = change.numbers.shape[1], change.frame_rate
     try:
         check_writable(MP3, change.sample_width, channels, rate)
-        mp3_file.check_bitrate(int(kbps), rate, MP3_LOWEST)
+        mpeg_file.check_bitrate(int(kbps), rate, MP3_LOWEST)
     except UnsupportedFormatError as error:
         raise UnsuitableAudioError(str(error)) from error
     stored = to_stored(change.numbers, change.sample_width)
     audio = AudioData(channels, change.sample_width, rate, bytearray(stored.tobytes()))
-    decoded = mp3_file.decode(mp3_file.encode(audio, int(kbps)))
+    decoded = mpeg_file.decode(mpeg_file.encode(audio, int(kbps)))
     numbers = to_numbers(sample_bytes(decoded.frames, decoded.channels, MP3_WIDTH))
     scaled: Numbers = numbers * 2.0 ** (8 * (change.sample_width - MP3_WIDTH))
     return scaled

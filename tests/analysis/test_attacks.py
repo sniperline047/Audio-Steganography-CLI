@@ -340,7 +340,7 @@ def test_stereo_mp3_keeps_each_channel() -> None:
         ("mp3", {"rate": 44_100, "channels": 3}, "MP3 files hold at most 2 channels"),
     ],
 )
-def test_mp3_needs_a_bitrate_and_a_sound_that_mp3_files_can_have(
+def test_mp3_needs_a_bitrate_and_a_sound_that_mpeg_files_can_have(
     text: str, options: dict[str, int], problem: str
 ) -> None:
     with pytest.raises(UnsuitableAudioError, match=problem.replace(".", "\\.")):

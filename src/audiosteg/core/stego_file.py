@@ -7,7 +7,7 @@ from dataclasses import replace
 from itertools import count
 from typing import NamedTuple, TypeGuard
 
-from audiosteg.core import crypto, keyed, mp3_file, signal_file, signal_keyed
+from audiosteg.core import crypto, keyed, mpeg_file, signal_file, signal_keyed
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.audio_format import MP3, check_writable, output_format
 from audiosteg.core.header import (
@@ -259,8 +259,8 @@ def hide_message(
     kbps = 0
     if audio_format == MP3 and isinstance(algorithm, SignalAlgorithm):
         check_writable(audio_format, audio.sample_width, audio.channels, audio.frame_rate)
-        kbps = mp3_file.default_bitrate(audio.frame_rate) if bitrate is None else bitrate
-        mp3_file.check_bitrate(kbps, audio.frame_rate, algorithm.mp3_lowest_bitrate, algorithm.name)
+        kbps = mpeg_file.default_bitrate(audio.frame_rate) if bitrate is None else bitrate
+        mpeg_file.check_bitrate(kbps, audio.frame_rate, algorithm.mp3_lowest_bitrate, algorithm.name)
     else:
         check_writable(audio_format, audio.sample_width)
     samples = len(audio.frames) // audio.sample_width
@@ -327,8 +327,8 @@ def hide_in_mp3(
         embedded = True
         if check is not None:
             check(audio)
-        data = mp3_file.encode(audio, kbps)
-        strain = read_back_mp3(mp3_file.decode(data), message_bytes, algorithm, passphrase_bytes)
+        data = mpeg_file.encode(audio, kbps)
+        strain = read_back_mp3(mpeg_file.decode(data), message_bytes, algorithm, passphrase_bytes)
         if strain is None:
             continue
         chosen = data, Hidden(gain, Mp3Check(kbps, level, strain, change_snr(original, audio)))

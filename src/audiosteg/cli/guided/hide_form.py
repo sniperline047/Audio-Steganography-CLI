@@ -25,7 +25,7 @@ from audiosteg.cli.views import display_path
 from audiosteg.core import crypto
 from audiosteg.core.audio_format import MP3, MP3_MAX_CHANNELS, MP3_RATES, copy_name, has_soundfile
 from audiosteg.core.message_codec import message_to_bytes
-from audiosteg.core.mp3_file import allowed_bitrates, default_bitrate
+from audiosteg.core.mpeg_file import allowed_bitrates, default_bitrate
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.stego_file import saves_mp3
 from audiosteg.core.wav_io import AudioSize, measure_input

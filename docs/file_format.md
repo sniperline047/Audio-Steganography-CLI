@@ -387,7 +387,7 @@ The file has a constant bitrate (CBR): every second takes the same number of bit
 
 `hide` allows 96 kbps and up, and 64 kbps for `PHASE`, which survived it on every sound measured. So at 22,050 Hz it can use 96 to 160 kbps, and below 16,000 Hz only `PHASE` at 64. Other sample rates, such as 96,000 Hz, and more than 2 channels cannot be MP3 and are refused before the message is asked for. MP3 always decodes to 16-bit samples, whatever the input had.
 
-libsndfile does not take a bitrate. It takes a compression level from 0 to 1 (1 itself is refused, so 0.99 is the top) and turns it into one of the bitrates above. `core/mp3_file.py` keeps a level from the middle of the range that gives each bitrate, measured with libsndfile 1.2.2, and a test reads the bitrate back from the header of the first frame at every sample rate.
+libsndfile does not take a bitrate. It takes a compression level from 0 to 1 (1 itself is refused, so 0.99 is the top) and turns it into one of the bitrates above. `core/mpeg_file.py` keeps a level from the middle of the range that gives each bitrate, measured with libsndfile 1.2.2, and a test reads the bitrate back from the header of the first frame at every sample rate.
 
 The included `sample_long` (38.4 s, mono, 44,100 Hz, 3.4 MB as WAV) with `PHASE`:
 
