@@ -482,18 +482,43 @@ def test_a_prefixed_file_reads_like_one_file() -> None:
     assert memory.read(5) == b""
 
 
-@pytest.mark.parametrize(("channels", "sample_width", "rate"), [(1, 1, 8000), (2, 3, 44100), (5, 4, 96000)])
-def test_the_header_of_a_decoded_sound_is_the_one_wave_writes(
-    channels: int, sample_width: int, rate: int
+def test_odd_samples_are_followed_by_a_padding_byte() -> None:
+    memory = wav_io.PrefixedFile(b"HEAD", bytearray(b"abc"))
+    assert memory.size == 8
+    assert memory.read() == b"HEADabc\0"
+    memory.seek(6)
+    assert memory.read(1) == b"c"
+    assert memory.read(5) == b"\0"
+    memory.seek(7)
+    assert memory.read() == b"\0"
+
+
+@pytest.mark.parametrize(
+    ("channels", "sample_width", "rate", "data_size"),
+    [(1, 1, 8000, 7), (1, 1, 8000, 8), (2, 3, 44100, 6 * 7), (5, 4, 96000, 20 * 7), (1, 3, 22050, 3 * 5)],
+)
+def test_the_header_of_a_decoded_sound_follows_the_riff_rules(
+    channels: int, sample_width: int, rate: int, data_size: int
 ) -> None:
-    frames = bytes(channels * sample_width * 7)
-    destination = io.BytesIO()
-    with wave.open(destination, "wb") as audio:
-        audio.setnchannels(channels)
-        audio.setsampwidth(sample_width)
-        audio.setframerate(rate)
-        audio.writeframes(frames)
-    assert wav_io.wave_header(channels, sample_width, rate, len(frames)) == destination.getvalue()[:44]
+    frame_size = channels * sample_width
+    expected = (
+        b"RIFF"
+        + struct.pack("<I", 36 + data_size + data_size % 2)
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, channels, rate, rate * frame_size, frame_size, 8 * sample_width)
+        + b"data"
+        + struct.pack("<I", data_size)
+    )
+    assert wav_io.wave_header(channels, sample_width, rate, data_size) == expected
+
+
+@pytest.mark.parametrize("frame_count", [7, 8])
+def test_a_decoded_sound_reads_back_as_a_wav_file(frame_count: int) -> None:
+    frames = bytearray(range(frame_count))
+    with wav_io.DecodedWave(wav_io.wave_header(1, 1, 8000, frame_count), frames, FLAC) as audio:
+        assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 1, 8000)
+        assert audio.readframes(audio.getnframes()) == frames
+        assert audio.size == 44 + frame_count + frame_count % 2
 
 
 def test_the_cache_keeps_the_last_two_sounds() -> None:

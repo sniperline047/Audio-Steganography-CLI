@@ -49,12 +49,17 @@ class AudioData(NamedTuple):
 
 
 class PrefixedFile:
-    """A file in memory made of a header and a body, which are read without copying them first."""
+    """
+    A WAV file in memory, read without copying its samples first.
+
+    It is the header, the samples, and a padding byte after an odd number of sample bytes, as RIFF wants.
+    """
 
     def __init__(self, header: bytes, body: bytearray) -> None:
         self.header = header
         self.body = memoryview(body)
-        self.size = len(header) + len(body)
+        self.padding_start = len(header) + len(body)
+        self.size = self.padding_start + len(body) % 2
         self.position = 0
 
     def read(self, size: int = -1) -> bytes:
@@ -62,7 +67,8 @@ class PrefixedFile:
         end = self.size if size < 0 else min(self.position + size, self.size)
         start, self.position = self.position, max(end, self.position)
         length = len(self.header)
-        return self.header[start:end] + bytes(self.body[max(start - length, 0) : max(end - length, 0)])
+        data = self.header[start:end] + bytes(self.body[max(start - length, 0) : max(end - length, 0)])
+        return data + b"\0" * max(end - max(start, self.padding_start), 0)
 
     def seek(self, position: int, whence: int = os.SEEK_SET) -> int:
         """Move to a position, counted from the start, the current position, or the end."""
@@ -204,7 +210,7 @@ def decode_sound(path: str, audio_format: AudioFormat, keep: bool) -> tuple[Soun
 
 
 def wave_header(channels: int, sample_width: int, frame_rate: int, data_size: int) -> bytes:
-    """Return the 44 bytes at the start of a PCM WAV file."""
+    """Return the 44 bytes at the start of a PCM WAV file. The RIFF size counts the padding of odd data."""
     frame_size = channels * sample_width
     fields = (WAVE_FORMAT_PCM, channels, frame_rate, frame_rate * frame_size, frame_size, 8 * sample_width)
     return (
