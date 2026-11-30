@@ -256,7 +256,7 @@ The pattern itself then comes from the passphrase, so the tool cannot find the m
 5. These blocks carry the header, its 16 parity bytes, the nonce, the encrypted message, and the tag (`L` bytes), and the parity bytes of these `L` bytes, as for `ECHO`. If the header cannot be corrected or has no marker, the passphrase is wrong or there is no message. The flags must be 1, and `m + 54`, which counts the salt, must fit.
 6. The encryption is AES-256-GCM with the encryption key and the header as associated data.
 
-The salt and the nonce are random for every message. **The salt is in the public patterns, so the presence of something can be seen:** anyone who compares the first 256 blocks with the public patterns finds matches far stronger than chance. This tool does not report that, and nothing can be read without the passphrase. Comparing with the original shows every change. Without a passphrase, `reveal -p` tries `LSB_KEYED` and then `SPREAD_SPECTRUM` if no message is detected.
+The salt and the nonce are random for every message. **The salt is in the public patterns, so the presence of something can be seen:** anyone who compares the first 256 blocks with the public patterns finds matches far stronger than chance, and how strong they are hints at the strength that was used. This tool does not report that, and nothing can be read without the passphrase. **The length shows too:** the changes stop at the end of the message, so where they stop gives its length, exactly in silence and roughly elsewhere. Comparing with the original shows every change. Without a passphrase, `reveal -p` tries `LSB_KEYED` and then `SPREAD_SPECTRUM` if no message is detected.
 
 ### Capacity and quality
 
@@ -290,7 +290,7 @@ These numbers were measured as for `ECHO`, with the same artificial sounds (ster
 | `sample_long`, 5 random patterns of bits | 16-bit, 44,100 Hz | 1.8 / 0.1 / 0.0 / 0.0 | 41 bytes, 5 plain and 1 with a passphrase: 6 of 6 | 0.02 to 0.05 |
 | `sample`, its 92 blocks | 16-bit, 22,050 Hz | 0.0 / 0.0 / 0.0 / 0.0 | too short | none |
 
-**White noise is the hardest sound**: it is already flat, so flattening does not help, and it needs the strength 0.1. Silence and 8-bit sound work only because of the smallest change of 1 step: in silence it is all there is, ±1 in every sample. Real recordings were not measured, and nothing failed in this set except channels that cancel each other when added, which are refused. The blocks and strengths were chosen by such measurements, with a prototype and 600 random bits per sound: at the strength 0.02, blocks of 512 frames read 0 to 35% of the bits wrong, blocks of 1,024 frames 0 to 28%, and blocks of 2,048 frames 0 to 20% with half the room.
+**White noise is the hardest sound**: it is already flat, so flattening does not help, and it needs the strength 0.1. Silence and 8-bit sound work only because of the smallest change of 1 step: in silence it is all there is, ±1 in every sample. Real recordings were not measured, and nothing failed in this set. Channels that cancel each other when added (one the negative of the other) still work, because the pattern is added to every channel the same way. The blocks and strengths were chosen by such measurements, with a prototype and 600 random bits per sound: at the strength 0.02, blocks of 512 frames read 0 to 35% of the bits wrong, blocks of 1,024 frames 0 to 28%, and blocks of 2,048 frames 0 to 20% with half the room.
 
 | Strength | SNR, 16-bit and 24-bit | SNR, 8-bit speech / music |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ The SNR is set by the strength and is the same for every 16-bit and 24-bit sound
 
 ## phase
 
-`PHASE` hides a bit in the phases of 16 pitches of each block of 256 frames. It needs NumPy (the `signal` extra). A phase is where in its swing a wave of one pitch starts. How loud each pitch is stays the same, but **the change may be heard**: measured as noise, it is about 7 to 14 dB below `sample_long`. SNR counts a turned phase as noise, which is stricter than the ear, but nobody has listened to it.
+`PHASE` hides a bit in the phases of 16 pitches of each block of 256 frames. It needs NumPy (the `signal` extra). A phase is where in its swing a wave of one pitch starts. Mostly the phases change, but the fades at the ends of each block change how loud the pitches are too, and **the change may be heard**: measured as noise, it is about 7 to 14 dB below `sample_long`. SNR counts a turned phase as noise, which is stricter than the ear, but nobody has listened to it.
 
 Classic phase coding changes only the phases of the first segment of the sound and makes the later segments follow, so it holds very little. This is a variant where every block carries one bit, so it holds four times as much as `ECHO`.
 
@@ -317,11 +317,13 @@ For each channel and each block with bit `b`, `X[j]` is the discrete Fourier tra
 
 1. Each of these pitches has a fixed **turn** `t[j]`, +1 or -1: the first 2 bytes of SHAKE-256 of the ASCII `audiosteg phase 1` followed by 4 zero bytes, most significant bit first, for `j` from 16 to 31, with bit 0 as +1 and bit 1 as -1.
 2. The wanted direction is `w = i * t[j]` if `b` is 1 and `w = -i * t[j]` if `b` is 0, where `i` is the imaginary unit: a quarter turn forwards or backwards.
-3. `d` is the angle of `X[j]` from `w`, from -180° to 180°. It is limited to the range from `-(90° - m)` to `90° - m`, and the new value is `|X[j]| * w * e^(i d)`. So a phase that already points within `90° - m` of `w` stays, the others turn only as far as needed, and every size stays the same.
+3. `d` is the angle of `X[j]` from `w`, from -180° to 180°. It is limited to the range from `-(90° - m)` to `90° - m`, and the new value is `|X[j]| * w * e^(i d)`. So a phase that already points within `90° - m` of `w` stays, the others turn only as far as needed, and before the fade every size stays the same.
 4. `D[j]` is the new value minus `X[j]`, and 0 for every other `j`. The change is the inverse real transform of `D`, `2 / 256 * Re(sum of D[j] * e^(2 pi i j n / 256))` for frame `n` of the block, multiplied by the fade `0.5 - 0.5 cos(pi * e / 32)`, where `e` is the distance of the frame from the nearer end of the block (`min(n, 255 - n)`) if it is below 32, and 1 otherwise.
 5. Results are rounded to the nearest whole number, and a file that would be too loud is made quieter as with `ECHO`.
 
 The fade lets the blocks join without clicks. **Why the turns:** in the first prototype every used pitch was set to the same phase. These 16 waves add up to a sharp peak at the start of the block, a click, and the fade removed exactly that peak, so 50 to 90% of the bits were read wrong. With the fixed list of +1 and -1, the change is spread over the whole block.
+
+The fade does change sizes. On `sample_long` with random bits, the size of a used pitch after hiding, divided by its size before, was 1.01 in the middle, and 0.59 to 2.67 for 98% of them at 5° (0.16 to 4.98 at 90°). About 1.5% of the energy of the change falls on other pitches.
 
 The margin `m` is the first of 5°, 30°, 60°, and 90° (90° sets every phase exactly) that `hide` can read back from its own result, with the rules of `ECHO`. Older markers are hidden as with `ECHO`. **If the result still holds a message that `ECHO` or `SPREAD_SPECTRUM` finds**, the file is refused. An encrypted message uses the encrypted container, as with `ECHO`: its header says that it is encrypted.
 
@@ -359,13 +361,13 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 | `sample_long`, 5 random patterns of bits | 16-bit, 44,100 Hz | 0.1 / 0.0 / 0.0 / 0.0 | 41 bytes, 5 plain and 1 encrypted: 6 of 6 | 5° | 13.7 / 11.0 / 8.6 / 6.9 |
 | `sample`, its 368 blocks | 16-bit, 22,050 Hz | 0.5 / 0.0 / 0.0 / 0.0 | an empty message only | none | 23.0 / 20.6 / 18.4 / 17.0 |
 
-**What fails:** silence, which has no phase to turn, and quiet 8-bit sound, whose pauses round to silence: only 5 of 10 sounds like speech in 8 bits were accepted, and only with the strongest margin. Channels that cancel each other when added cannot be read and are refused. The SNR depends on how loud the used pitches are: it is lowest where they are most of the sound, as in speech at 8,000 Hz. Real recordings were not measured. The parameters were chosen by such measurements with a prototype: using pitches 8 to 31 read slightly fewer bits wrong (none instead of up to 0.3%) but cost 1 to 7 dB of SNR, and blocks of 512 or 1,024 frames also read every bit but hold a half or a quarter as much.
+**What fails:** silence, which has no phase to turn, and quiet 8-bit sound, whose pauses round to silence: only 5 of 10 sounds like speech in 8 bits were accepted, and only with the strongest margin. Channels that cancel each other when added still work, because every channel is turned towards the same direction. The SNR depends on how loud the used pitches are: it is lowest where they are most of the sound, as in speech at 8,000 Hz. Real recordings were not measured. The parameters were chosen by such measurements with a prototype: using pitches 8 to 31 read slightly fewer bits wrong (none instead of up to 0.3%) but cost 1 to 7 dB of SNR, and blocks of 512 or 1,024 frames also read every bit but hold a half or a quarter as much.
 
 **Nothing is promised about editing, compressing, or converting the audio.** It was not measured. Anyone who knows where to look can read a message that is not encrypted.
 
 ## Security
 
-- Encryption hides what the message says, not that it exists. The marker makes a hidden message easy to find. The message length is not encrypted. With `LSB_KEYED`, the marker and the length have secret places, and with `SPREAD_SPECTRUM` and a passphrase, secret patterns, but statistics can still show that something is there.
+- Encryption hides what the message says, not that it exists. The marker makes a hidden message easy to find. The message length is not encrypted. With `LSB_KEYED`, the marker and the length have secret places, but statistics can still show that something is there. With `SPREAD_SPECTRUM` and a passphrase, they are in secret patterns, but the salt blocks show that something is there, and where the changes stop shows the length of the message.
 - Anyone can find, read, change, or replace a message that has no passphrase. The CRC only detects accidents. It is not protection against tampering.
 - An encrypted message cannot be changed without an error. It can still be removed, or replaced by a plain message. With a passphrase, `decode` refuses a plain message. Hiding another message in a file can destroy an earlier one, also one of `LSB_KEYED`.
 - A short or common passphrase can be guessed. Use a long one that you use nowhere else.

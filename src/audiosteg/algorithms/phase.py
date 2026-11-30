@@ -103,7 +103,7 @@ PHASE = PhaseCoding(
     explanation="Hides 1 bit in each block in its phases. Audible.",
     strengths=(
         "It holds four times as much as echo: a minute of CD audio holds about 620 bytes.",
-        "How loud each pitch is stays the same. Only where its waves start changes.",
+        "Mostly where the waves start changes, though the fades change loudness somewhat too.",
         "Error correction repairs some bits that are read wrong.",
     ),
     weaknesses=(

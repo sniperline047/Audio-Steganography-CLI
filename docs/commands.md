@@ -312,7 +312,7 @@ The pattern as it is means 1. Turned upside down, every +1 becoming -1, it means
   8. hide 0: the pattern upside down
 The pattern is 2% as loud as its block, and never smaller than 1 step of a sample.
 Without a passphrase, the patterns come from a public seed, so anyone with this tool can find them. With -p, they come from your passphrase and a random salt.
-The salt itself is hidden first, in the public patterns of the first 256 blocks. Someone who analyses the file can see that these blocks carry something. This tool does not report it, and nothing can be read without the passphrase. Comparing with the original file shows every change.
+The salt itself is hidden first, in the public patterns of the first 256 blocks. Someone who analyses the file can see that these blocks carry something, and roughly how strongly, and where the changes stop shows how long the message is. This tool does not report it, and nothing can be read without the passphrase. Comparing with the original file shows every change.
 
 Step 4: look for the patterns
 To find a pattern, multiply the block by it, frame by frame, and add everything up. This is called a correlation.
@@ -374,7 +374,7 @@ Step 4: turn the phases of each block
 Each block uses 16 pitches, from 2,756 Hz to 5,340 Hz here.
 Each block gets some pitches turned a quarter turn forwards for 1, or backwards for 0.
 Half of the pitches turn the other way, by a fixed list. If every pitch pointed the same way, they would add up to a click at the start of each block.
-A phase turns only as far as needed, to at most 85° from where it should point. Every size stays the same.
+A phase turns only as far as needed, to at most 85° from where it should point. Mostly the phases change: the sizes stay, except where the fades below change them somewhat.
   1. hide 0: 10 of 16 phases turned, the most by 72°
   2. hide 1: 8 of 16 phases turned, the most by 72°
   3. hide 1: 9 of 16 phases turned, the most by 88°
@@ -401,7 +401,7 @@ Every bit was read right. In a whole message, error correction repairs some wron
 
 Strengths
 - It holds four times as much as echo: a minute of CD audio holds about 620 bytes.
-- How loud each pitch is stays the same. Only where its waves start changes.
+- Mostly where the waves start changes, though the fades change loudness somewhat too.
 - Error correction repairs some bits that are read wrong.
 Weaknesses
 - The change may be heard: measured as noise, it is only 7 to 14 dB below the included tune.

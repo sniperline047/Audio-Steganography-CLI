@@ -26,8 +26,9 @@ PUBLIC = (
 )
 SALT_SHOWS = (
     f"The salt itself is hidden first, in the public patterns of the first {PREFIX_BLOCKS} blocks. "
-    "Someone who analyses the file can see that these blocks carry something. This tool does not report "
-    "it, and nothing can be read without the passphrase. Comparing with the original file shows every change."
+    "Someone who analyses the file can see that these blocks carry something, and roughly how strongly, "
+    "and where the changes stop shows how long the message is. This tool does not report it, and nothing "
+    "can be read without the passphrase. Comparing with the original file shows every change."
 )
 CORRELATION = (
     "To find a pattern, multiply the block by it, frame by frame, and add everything up. "
@@ -60,7 +61,7 @@ FADE = (
 )
 SAME_SIZE = (
     "A phase turns only as far as needed, to at most {degrees:.0f}° from where it should point. "
-    "Every size stays the same."
+    "Mostly the phases change: the sizes stay, except where the fades below change them somewhat."
 )
 PHASE_SCORE = (
     "For each pitch: how far its phase points the way of 1, from -1 (backwards) to +1 (forwards). "
