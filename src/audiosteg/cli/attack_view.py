@@ -6,24 +6,25 @@ from typing import Any
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.attacks import ATTACKS
-from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, Cell, Column, SurvivalTable
+from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, WRONG, Cell, Column, SurvivalTable
 from audiosteg.cli.commands.attack import UNCHECKED, AttackResult
 from audiosteg.cli.views import View, clean_for_json, display_path
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 WIDTH = 80
 GAP = 2
-SHORT = {EXACT: "ok", DAMAGED: "dmg", NOT_FOUND: "--"}
-STYLES = {EXACT: "green", DAMAGED: "yellow", NOT_FOUND: "red"}
+SHORT = {EXACT: "ok", DAMAGED: "dmg", WRONG: "WRONG", NOT_FOUND: "--"}
+STYLES = {EXACT: "green", DAMAGED: "yellow", WRONG: "bold magenta", NOT_FOUND: "red"}
 AFTER = {
     EXACT: "read exactly, the same as before",
     DAMAGED: "found, but damaged, so it is not shown",
+    WRONG: "read without an error, but the text is different, so it is not shown",
     NOT_FOUND: "not found",
     UNCHECKED: "still found, but not checked without the passphrase",
 }
 LEGEND = (
-    "ok = read exactly, dmg = found but damaged, -- = not found. The number is the share of hidden bits "
-    "that changed: about 50% is as good as random."
+    "ok = read exactly, dmg = found but damaged, -- = not found, WRONG = read without an error but with "
+    "other text. The number is the share of hidden bits that changed: about 50% is as good as random."
 )
 KEYED_HINT = (
     "A message of lsb_keyed, or of spread_spectrum with a passphrase, cannot be checked without its "

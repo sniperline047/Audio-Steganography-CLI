@@ -1,10 +1,13 @@
 """Hide a message with each algorithm, damage the result in each way, and see what can still be read."""
 
 import os
+import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from audiosteg.algorithms.detection import encode
+from audiosteg.algorithms.lsb_matching import LsbMatching
+from audiosteg.algorithms.lsb_parity import LsbParity
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, damage, parse_spell
 from audiosteg.core import signal_file, stego_file
@@ -17,7 +20,7 @@ from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.core.wav_io import open_audio, read_audio, write_audio
 from audiosteg.errors import CapacityError, NoMessageError, StegoError, UnsuitableAudioError
 
-EXACT, DAMAGED, NOT_FOUND = "exact", "damaged", "not_found"
+EXACT, DAMAGED, WRONG, NOT_FOUND = "exact", "damaged", "wrong", "not_found"
 TABLE_SPELLS = (
     "noise:40dB",
     "noise:20dB",
@@ -31,6 +34,7 @@ TABLE_SPELLS = (
     "cut_end:0.5s",
     "shift:10ms",
     "low_pass:4000Hz",
+    "low_pass:8000Hz",
     "high_pass:200Hz",
     "echo:80ms",
     "reverb:0.4s",
@@ -63,7 +67,7 @@ class Cell:
     """
     What was read after one attack.
 
-    :param outcome: exact, damaged, or not_found
+    :param outcome: exact, damaged, wrong (read without an error, but with other text), or not_found
     :param wrong_bits: The share of hidden bits that changed, or None where it cannot be measured
     """
 
@@ -124,14 +128,21 @@ def wrong_share(
 def read_outcome(
     path: str, algorithm: Algorithm | SignalAlgorithm, expected: str, passphrase: str | None = None
 ) -> str:
-    """Say whether a message is read exactly, damaged, or not found. A different message counts as damaged."""
+    """Say whether a message is read exactly, found damaged, read as other text, or not found."""
     try:
         found = stego_file.decode(path, algorithm, passphrase=passphrase)
     except NoMessageError:
         return NOT_FOUND
     except StegoError:
         return DAMAGED
-    return EXACT if found == expected else DAMAGED
+    return EXACT if found == expected else WRONG
+
+
+def seeded(algorithm: Algorithm | SignalAlgorithm, seed: int) -> Algorithm | SignalAlgorithm:
+    """Return an algorithm that makes its random choices from the seed, so that a table can be repeated."""
+    if isinstance(algorithm, (LsbMatching, LsbParity)):
+        return replace(algorithm, choose=random.Random(seed).randrange)
+    return algorithm
 
 
 def table_spells(chosen: list[Spell] | None, channels: int) -> list[Spell]:
@@ -182,7 +193,7 @@ def survival_table(
     for number, (key, keyed) in enumerate(plans):
         if progress is not None:
             progress(f"Trying {key}{' with the passphrase' if keyed else ''}...")
-        algorithm = ALGORITHMS[key]
+        algorithm = seeded(ALGORITHMS[key], seed)
         secret = passphrase if keyed else None
         clean = os.path.join(folder, f"{number}.wav")
         try:

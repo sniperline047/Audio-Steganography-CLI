@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, Cell, Column, Row, SurvivalTable
+from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, WRONG, Cell, Column, Row, SurvivalTable
 from audiosteg.cli import views as views_module
 from audiosteg.cli.attack_view import cell_text, format_share, show_attack, show_attack_table
 from audiosteg.cli.commands.attack import UNCHECKED, AttackResult
@@ -59,11 +59,8 @@ def test_shares_round_but_never_to_none_or_all(share: float | None, shown: str) 
 
 
 def test_cells_are_short() -> None:
-    assert [cell_text(cell) for cell in (None, Cell(EXACT, None), Cell(DAMAGED, 0.05))] == [
-        "",
-        "ok",
-        "dmg 5%",
-    ]
+    cells = (None, Cell(EXACT, None), Cell(DAMAGED, 0.05), Cell(WRONG, 0.01))
+    assert [cell_text(cell) for cell in cells] == ["", "ok", "dmg 5%", "WRONG 1%"]
 
 
 def test_the_table_is_grouped_and_explained_in_80_columns() -> None:
@@ -72,7 +69,7 @@ def test_the_table_is_grouped_and_explained_in_80_columns() -> None:
     shown = out.getvalue()
     assert shown.startswith(
         "What survives each attack: cover.wav, a 41-byte message, seed 7.\n"
-        "ok = read exactly, dmg = found but damaged, -- = not found. The number is the\n"
+        "ok = read exactly, dmg = found but damaged, -- = not found, WRONG = read without\n"
     )
     assert (
         "\nHidden in samples  lsb\n"
@@ -157,5 +154,5 @@ def test_a_drawn_panel() -> None:
     view, out = views(terminal=True)
     show_attack(view, result(outcome=EXACT, encrypted=False, wrong_bits=0.0))
     shown = out.getvalue()
-    assert "Damaged copy written" in shown and "╭" in shown
+    assert "Damaged copy written" in shown and "──" in shown
     assert "read exactly, the same as before" in shown and "Hidden bits changed" in shown

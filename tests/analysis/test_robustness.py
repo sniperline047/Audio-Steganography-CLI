@@ -15,6 +15,7 @@ from audiosteg.analysis.robustness import (
     EXACT,
     NOT_FOUND,
     TABLE_SPELLS,
+    WRONG,
     Cell,
     Column,
     carrier_bits,
@@ -76,6 +77,7 @@ def test_the_usual_table_leaves_out_mono_for_one_channel_and_adds_lossless_rows(
         "cut_start:0.5s",
         "cut_end:0.5s",
         "low_pass:4000Hz",
+        "low_pass:8000Hz",
     ]
 
 
@@ -156,10 +158,31 @@ def test_outcomes(make_samples: Callable[..., Path], tmp_path: Path, monkeypatch
     clean = tmp_path / "clean.wav"
     encode(str(cover), str(clean), "ab", ALGORITHMS["lsb"])
     assert read_outcome(str(clean), ALGORITHMS["lsb"], "ab") == EXACT
-    assert read_outcome(str(clean), ALGORITHMS["lsb"], "other") == DAMAGED
+    assert read_outcome(str(clean), ALGORITHMS["lsb"], "other") == WRONG
     assert read_outcome(str(cover), ALGORITHMS["lsb"], "ab") == NOT_FOUND
     frames = bytearray(clean.read_bytes())
     frames[44 + 2 * 100] ^= 1
     broken = tmp_path / "broken.wav"
     broken.write_bytes(frames)
     assert read_outcome(str(broken), ALGORITHMS["lsb"], "ab") == DAMAGED
+
+
+def test_random_choices_come_from_the_seed() -> None:
+    matching = robustness.seeded(ALGORITHMS["lsb_matching"], 7)
+    again = robustness.seeded(ALGORITHMS["lsb_matching"], 7)
+    first, second = matching.choose, again.choose
+    assert [first(2) for _ in range(20)] == [second(2) for _ in range(20)]
+    assert robustness.seeded(ALGORITHMS["lsb_parity"], 7) is not ALGORITHMS["lsb_parity"]
+    assert robustness.seeded(ALGORITHMS["lsb"], 7) is ALGORITHMS["lsb"]
+
+
+def test_the_same_seed_gives_the_same_table(make_samples: Callable[..., Path], tmp_path: Path) -> None:
+    cover = make_samples("cover.wav", noise(4000))
+    copies = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        survival_table(
+            str(cover), "map", str(tmp_path / name), keys=("lsb_matching",), spells=spells("invert")
+        )
+        copies.append((tmp_path / name / "0.wav").read_bytes())
+    assert copies[0] == copies[1]

@@ -70,7 +70,7 @@ def test_invert_keeps_an_lsb_message(run: Any, hidden: Path, tmp_path: Path) -> 
 
 
 @pytest.mark.needs_signal
-def test_a_message_that_a_change_breaks_is_damaged_and_never_shown(
+def test_a_message_with_other_text_is_wrong_and_never_shown(
     run: Any, hidden: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     real = attack.read_message
@@ -83,8 +83,11 @@ def test_a_message_that_a_change_breaks_is_damaged_and_never_shown(
 
     monkeypatch.setattr(attack, "read_message", other_text)
     result = run("attack", hidden, "--with", "invert")
-    assert "Message after: found, but damaged, so it is not shown\n" in result.output
+    expected = "Message after: read without an error, but the text is different, so it is not shown\n"
+    assert expected in result.output
     assert "Mischief" not in result.output + result.errors
+    as_json = run("attack", hidden, "--with", "invert", "--force", "--json")
+    assert json.loads(as_json.output)["outcome"] == "wrong"
 
 
 @pytest.mark.needs_signal

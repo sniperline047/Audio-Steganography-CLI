@@ -13,6 +13,7 @@ from audiosteg.analysis.robustness import (
     NOT_FOUND,
     PASSPHRASE_KEYS,
     TABLE_KEYS,
+    WRONG,
     SurvivalTable,
     survival_table,
     wrong_share,
@@ -155,7 +156,7 @@ def read_after(
         return NOT_FOUND
     except StegoError:
         return DAMAGED
-    return EXACT if after == before else DAMAGED
+    return EXACT if after == before else WRONG
 
 
 def measure_bits(input_file: str, output_file: str, hidden: HiddenMessage) -> float | None:
