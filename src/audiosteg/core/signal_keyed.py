@@ -51,6 +51,8 @@ def read_message(sound: Sound, passphrase: bytes, algorithm: SignalAlgorithm) ->
     """
     Find and decrypt a message. Until the passphrase proves right, only the salt and the header are read.
 
+    A salt of only zeros is what silence reads as, so it means no message, without running scrypt.
+
     :param sound: The frames of the file
     :param passphrase: The bytes from passphrase_to_bytes
     :param algorithm: An algorithm whose patterns a passphrase can decide
@@ -61,7 +63,7 @@ def read_message(sound: Sound, passphrase: bytes, algorithm: SignalAlgorithm) ->
     crypto.load_aes_gcm()
     keyed = algorithm.with_pattern(b"")
     salt = restore(read_hidden_bytes(sound, keyed, 0, keyed.prefix_size), FEWEST_PARITY)
-    if salt is None:
+    if salt is None or not any(salt.data):
         raise NoMessageError(NOT_FOUND)
     keys = split_key(crypto.derive_key(passphrase, salt.data))
     keyed = algorithm.with_pattern(keys.pattern)

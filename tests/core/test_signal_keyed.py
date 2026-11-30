@@ -98,7 +98,7 @@ def hide_stored(source: Path, stored: bytes, key: bytes, salt: bytes) -> Path:
 
 
 def test_a_message_that_is_not_encrypted_in_its_own_patterns_is_damage(source: Path) -> None:
-    salt = bytes(16)
+    salt = bytes(range(16, 32))
     keys = signal_keyed.split_key(crypto.derive_key(b"sesame", salt))
     header = Header(False, 2).to_bytes()
     output = hide_stored(source, header + b"Hi" + bytes(4), keys.pattern, salt)
@@ -137,3 +137,16 @@ def test_a_salt_that_is_harder_to_read_than_the_rest_decides_the_strength(
     output = source.with_name("hidden.wav")
     encode(str(source), str(output), "secret", SPREAD_SPECTRUM, passphrase="sesame")
     assert decode(str(output), SPREAD_SPECTRUM, passphrase="sesame") == "secret"
+
+
+def test_silence_has_no_salt_and_needs_no_key(
+    make_samples: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    silent = make_samples("silent.wav", [0] * FRAMES)
+
+    def refuse(passphrase: bytes, salt: bytes) -> bytes:
+        raise AssertionError("scrypt ran")
+
+    monkeypatch.setattr(crypto, "derive_key", refuse)
+    with pytest.raises(NoMessageError, match="with this passphrase"):
+        decode(str(silent), SPREAD_SPECTRUM, passphrase="sesame")
