@@ -35,7 +35,8 @@ PASSPHRASE_HELP = "-p takes no value: it asks for the passphrase."
         (["-p", "TOP_SECRET"], ""),
         (
             ["TOP_SECRET"],
-            "Unknown command. Choose from: hide, reveal, verify, inspect, compare, explain, algorithms.",
+            "Unknown command. Choose from: hide, reveal, verify, inspect, compare, explain, attack, "
+            "algorithms.",
         ),
         (["invalid SECRET, not allowed with argument"], "Unknown command."),
         (["hide"], "The following arguments are required: INPUT."),
@@ -147,7 +148,16 @@ def run_example(run: Any, line: str, tmp_path: Path, command: str | None) -> Non
 
 @pytest.mark.needs_crypto
 @pytest.mark.usefixtures("fast_scrypt")
-@pytest.mark.parametrize("command", [None, *COMMANDS])
+@pytest.mark.parametrize(
+    "command",
+    [
+        None,
+        *(
+            pytest.param(name, marks=pytest.mark.needs_signal) if name == "attack" else name
+            for name in COMMANDS
+        ),
+    ],
+)
 def test_the_examples_in_the_help_work(
     run: Any,
     make_wav: Callable[..., Path],

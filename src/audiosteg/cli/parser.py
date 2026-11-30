@@ -5,7 +5,7 @@ import difflib
 from collections.abc import Sequence
 from typing import Any, NoReturn
 
-from audiosteg.cli.commands import algorithms, compare, explain, hide, inspect, reveal, verify
+from audiosteg.cli.commands import algorithms, attack, compare, explain, hide, inspect, reveal, verify
 from audiosteg.cli.commands.compare import NO_SOUND_NAMED, NOT_A_SOUND, SOUNDS
 from audiosteg.cli.errors import UsageError
 from audiosteg.cli.options import add_output_options
@@ -17,6 +17,7 @@ COMMANDS = {
     "inspect": inspect,
     "compare": compare,
     "explain": explain,
+    "attack": attack,
     "algorithms": algorithms,
 }
 SAFE_MESSAGES = ("the following arguments are required", "not allowed with argument")
@@ -27,6 +28,7 @@ EXAMPLES = """examples:
   audiosteg verify sample.stego.wav -m "Hello"
   audiosteg inspect sample.stego.wav         see what the file holds
   audiosteg explain lsb                      see how it works
+  audiosteg attack sample_long --table       see what survives damage
 
 exit codes: 0 success, 1 failure, 2 wrong usage, 130 Ctrl-C
 """
