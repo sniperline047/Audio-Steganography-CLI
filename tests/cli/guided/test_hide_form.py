@@ -18,6 +18,7 @@ from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands import hide
 from audiosteg.cli.guided import hide_form
 from audiosteg.core import crypto
+from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.errors import MissingLibraryError
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
@@ -74,7 +75,10 @@ def test_back_from_every_question(guide: Any, make_wav: Callable[..., Path], tmp
         ("Message to hide:", ESCAPE),
         INPUT,
         message("one"),
-        ("Which algorithm?", DOWN * (len(ALGORITHMS) - 1) + ENTER),
+        (
+            "Which algorithm?",
+            DOWN * sum(not isinstance(known, SignalAlgorithm) for known in ALGORITHMS.values()) + ENTER,
+        ),
         message("two"),
         ("Which algorithm?", DOWN + ENTER),
         (ENCRYPTION, back),
@@ -536,10 +540,20 @@ def test_an_echo_is_hidden_and_the_command_does_the_same(
 def test_a_sound_that_is_too_short_for_echoes_is_not_called_a_large_message(
     guide: Any, make_wav: Callable[..., Path]
 ) -> None:
-    result = guide(START, SAMPLE, message("Hi"), ("Which algorithm?", CTRL_C), leave=False)
-    assert "The sound is too short for echo." in result.text
+    result = guide(
+        START,
+        SAMPLE,
+        message(""),
+        ("The message is empty", f"y{ENTER}"),
+        ("Which algorithm?", CTRL_C),
+        leave=False,
+    )
+    assert "The sound is too short for echo, spread_spectrum." in result.text
     assert "too large" not in result.text
     assert "echo: " not in result.text
+    result = guide(START, SAMPLE, message("Hi"), ("Which algorithm?", CTRL_C), leave=False)
+    assert "The sound is too short for echo, spread_spectrum." in result.text
+    assert "too large for some algorithms. These can hold it: lsb, lsb_2, lsb_4, lsb_matching," in result.text
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x" * 600), ("Which algorithm?", CTRL_C), leave=False)
     assert "The message is too large for some algorithms. These can hold it: lsb, " in result.text

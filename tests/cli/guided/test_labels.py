@@ -36,7 +36,7 @@ def test_only_a_keyed_algorithm_needs_crypto_without_the_library(no_library: Non
 
 @pytest.mark.parametrize("key", ALGORITHMS)
 def test_only_an_algorithm_for_whole_blocks_needs_numpy_without_it(no_numpy: None, key: str) -> None:
-    needs = "Needs NumPy. " if key == "echo" else ""
+    needs = "Needs NumPy. " if key in ("echo", "spread_spectrum", "phase") else ""
     assert explain_choice(key).description == f"{needs}{ALGORITHMS[key].explanation}"
     assert algorithm_choice(key).description.startswith(needs)
 

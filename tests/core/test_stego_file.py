@@ -447,3 +447,73 @@ def test_odd_channels_and_wide_samples_use_every_sample_in_order(
     frames = embed(hidden, 1, 3)
     frames += bytes(-len(frames) % 15)
     assert reveal(make_wav(frames=frames, channels=5, sample_width=3)) == "odd"
+
+
+def old_output(path: Path, key: str, frames: int, channels: int, width: int, loudness: int) -> str:
+    """Hide a message in seeded noise and return the SHA-256 of the file."""
+    import hashlib
+    import random
+    import wave
+    from dataclasses import replace
+
+    from audiosteg.algorithms.registry import ALGORITHMS
+
+    chooser = random.Random(7)
+    values = [chooser.randint(-loudness, loudness) for _ in range(frames * channels)]
+    data = b"".join(
+        (value + 128).to_bytes(1, "little") if width == 1 else value.to_bytes(width, "little", signed=True)
+        for value in values
+    )
+    source = path / "in.wav"
+    with wave.open(str(source), "wb") as audio:
+        audio.setnchannels(channels)
+        audio.setsampwidth(width)
+        audio.setframerate(8000)
+        audio.writeframes(data)
+    algorithm = ALGORITHMS[key]
+    if key == "lsb_parity":
+        algorithm = replace(algorithm, choose=lambda limit: limit - 1)
+    encode(str(source), str(path / "out.wav"), "Same", algorithm, overwrite=True)
+    return hashlib.sha256((path / "out.wav").read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("key", "frames", "channels", "width", "loudness", "digest"),
+    [
+        pytest.param(
+            "echo",
+            480 * 1024,
+            2,
+            2,
+            30000,
+            "ddae45e5f6cd85bca1566b244cc4ac8bfeb44ec9cddeda0a790aa57697e38fce",
+            marks=pytest.mark.needs_signal,
+        ),
+        pytest.param(
+            "echo",
+            480 * 1024,
+            1,
+            1,
+            100,
+            "5ff7fec10358d8a675a6c6512760d4757731e117e66d07caf0f7c64c2705d6ed",
+            marks=pytest.mark.needs_signal,
+        ),
+        pytest.param(
+            "echo",
+            480 * 1024,
+            1,
+            3,
+            3000000,
+            "48dab47d861c00ac72e08e88a8bd74c3880e4a5ba698b2556bf9aa9268f1f407",
+            marks=pytest.mark.needs_signal,
+        ),
+        ("lsb", 4000, 2, 2, 30000, "340385f4810d9db75508ad5ae78b01fff668fd1ac2c8efcc58ff9e49aad54253"),
+        ("lsb_2", 4000, 1, 1, 100, "5e4ba48cde0fc738715a0d096f3f7bcc246fe9fcb566b813915ebd0903e79445"),
+        ("lsb_4", 4000, 1, 3, 3000000, "5d1baf0ed22e1894a518c4901823cb81e4e25ba09b6db42d18d84c5ed64e5f87"),
+        ("lsb_parity", 4000, 1, 2, 30000, "a7a0392b16aaa05f90b08a3d6b57922440b903e472d2d8456c6c635334ae58b0"),
+    ],
+)
+def test_older_algorithms_still_make_the_same_files(
+    tmp_path: Path, key: str, frames: int, channels: int, width: int, loudness: int, digest: str
+) -> None:
+    assert old_output(tmp_path, key, frames, channels, width, loudness) == digest

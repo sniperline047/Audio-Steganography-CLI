@@ -11,6 +11,7 @@ from conftest import ALL, EVERY_KEY, noise_for
 from audiosteg import encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.errors import NoMessageError
 
 NOT_ENCRYPTED = "This message was not encrypted, so anyone could have written it.\n"
 ENCRYPTED = "This message was encrypted.\n"
@@ -131,7 +132,10 @@ def test_what_cannot_be_detected_without_numpy_is_said(
     make_wav()
     result = run("reveal", "input.wav")
     assert (result.code, result.output) == (1, "")
-    assert "Messages of echo cannot be detected here, because NumPy is missing." in result.errors
+    assert (
+        "Messages of echo, spread_spectrum, and phase cannot be detected here, because NumPy is missing."
+        in result.errors
+    )
     named = run("reveal", "input.wav", "-a", "echo", "--json")
     assert json.loads(named.output)["error"]["type"] == "missing_library"
 
@@ -374,7 +378,7 @@ def test_a_byte_order_mark_explains_a_keyed_message_that_is_not_found(
     assert (result.code, "byte order mark" in result.errors) == (1, True)
 
 
-HINT = "If it was hidden with lsb_keyed, add -p"
+HINT = "If it was hidden with lsb_keyed or spread_spectrum, add -p"
 
 
 def test_the_advice_to_add_a_passphrase_is_given_only_without_one(
@@ -396,3 +400,38 @@ def test_the_advice_to_add_a_passphrase_is_not_given_with_one(
         asks = {"hidden": ("sesame",), "terminals": ALL} if options == ["-p"] else {}
         result = run("reveal", make_wav(), *words, *options, **asks)
         assert (result.code, HINT in result.errors, "Check that this" in result.errors) == (1, False, True)
+
+
+def test_a_message_that_only_a_passphrase_finds_needs_one(make_wav: Callable[..., Path]) -> None:
+    from audiosteg.cli.commands.reveal import HiddenMessage, join_words, read_message
+
+    with pytest.raises(NoMessageError, match="No hidden message was found."):
+        read_message(HiddenMessage(str(make_wav()), None, True), None)
+    assert join_words(("a",)) == "a"
+    assert join_words(("a", "b"), "or") == "a or b"
+    assert join_words(("a", "b", "c")) == "a, b, and c"
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_passphrase_finds_a_message_whose_patterns_it_decides(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    output, key_file = tmp_path / "output.wav", tmp_path / "key.txt"
+    encode(
+        str(make_wav(frames=noise_for("spread_spectrum"))),
+        str(output),
+        "hidden",
+        ALGORITHMS["spread_spectrum"],
+        passphrase="sesame",
+    )
+    key_file.write_text("sesame\n")
+    for words in ([], ["-a", "spread_spectrum"]):
+        result = run("reveal", output, "--passphrase_file", key_file, "--json", *words)
+        assert json.loads(result.output)["algorithm"] == "spread_spectrum"
+    missing = run("reveal", output)
+    assert missing.code != 0
+    assert "lsb_keyed or spread_spectrum, add -p" in missing.errors
+    key_file.write_text("wrong\n")
+    assert "with this passphrase" in run("reveal", output, "--passphrase_file", key_file).errors

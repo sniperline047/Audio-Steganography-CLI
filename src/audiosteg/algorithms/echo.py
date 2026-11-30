@@ -72,7 +72,7 @@ class EchoHiding(SignalAlgorithm):
         cepstra: Numbers = np.fft.irfft(np.log(power + 1), n=self.block_frames, axis=1)
         return cepstra
 
-    def find_signs(self, blocks: Numbers) -> Numbers:
+    def find_signs(self, blocks: Numbers, first_block: int = 0) -> Numbers:
         """Return the cepstrum of each block at the two delays."""
         return self.find_cepstra(blocks)[:, list(self.delays)]
 

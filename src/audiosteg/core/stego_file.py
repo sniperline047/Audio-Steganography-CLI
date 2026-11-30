@@ -3,8 +3,9 @@
 import wave
 from collections.abc import Iterable
 from itertools import count
+from typing import TypeGuard
 
-from audiosteg.core import crypto, keyed, signal_file
+from audiosteg.core import crypto, keyed, signal_file, signal_keyed
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import (
     HEADER_SIZE,
@@ -46,15 +47,22 @@ def check_algorithm(algorithm: object) -> None:
         raise TypeError(f"The algorithm must be an Algorithm, not {type(algorithm).__name__}.")
 
 
+def has_passphrase_pattern(algorithm: Algorithm | SignalAlgorithm) -> TypeGuard[SignalAlgorithm]:
+    """Say whether a passphrase decides where an algorithm hides an encrypted message."""
+    return isinstance(algorithm, SignalAlgorithm) and algorithm.pattern_from_passphrase
+
+
 def is_encrypted(algorithm: Algorithm | SignalAlgorithm, encrypted: bool) -> bool:
     """Say whether a message is encrypted, which an algorithm can demand."""
     return encrypted or algorithm.keyed
 
 
-def count_container_bytes(samples: int, algorithm: Algorithm | SignalAlgorithm, channels: int) -> int:
+def count_container_bytes(
+    samples: int, algorithm: Algorithm | SignalAlgorithm, channels: int, encrypted: bool = False
+) -> int:
     """Return the size of the largest container that fits in this many samples."""
     if isinstance(algorithm, SignalAlgorithm):
-        return algorithm.largest_container(samples // channels)
+        return algorithm.largest_container(samples // channels, encrypted)
     return algorithm.count_bytes(samples)
 
 
@@ -62,8 +70,10 @@ def count_message_bytes(
     samples: int, algorithm: Algorithm | SignalAlgorithm, encrypted: bool, channels: int = 1
 ) -> int:
     """Return the size of the largest message that fits in this many samples, counting every channel."""
-    overhead = container_overhead(is_encrypted(algorithm, encrypted))
-    return max(count_container_bytes(samples, algorithm, channels) - overhead, 0)
+    encrypted = is_encrypted(algorithm, encrypted)
+    return max(
+        count_container_bytes(samples, algorithm, channels, encrypted) - container_overhead(encrypted), 0
+    )
 
 
 def message_fits(
@@ -74,8 +84,10 @@ def message_fits(
     channels: int = 1,
 ) -> bool:
     """Say whether a message and its container fit in this many samples, counting every channel."""
-    overhead = container_overhead(is_encrypted(algorithm, encrypted))
-    return message_length + overhead <= count_container_bytes(samples, algorithm, channels)
+    encrypted = is_encrypted(algorithm, encrypted)
+    return message_length + container_overhead(encrypted) <= count_container_bytes(
+        samples, algorithm, channels, encrypted
+    )
 
 
 def check_capacity(
@@ -161,7 +173,9 @@ def hide_message(
     check_capacity(len(message_bytes), samples, algorithm, passphrase is not None, audio.channels)
 
     gain = 1.0
-    if isinstance(algorithm, SignalAlgorithm):
+    if passphrase_bytes is not None and has_passphrase_pattern(algorithm):
+        gain = signal_keyed.hide_message(audio, message_bytes, passphrase_bytes, algorithm)
+    elif isinstance(algorithm, SignalAlgorithm):
         container = build_container(message_bytes, passphrase_bytes)
         gain = signal_file.embed_container(audio, container, algorithm)
     elif algorithm.keyed and passphrase_bytes is not None:
@@ -228,6 +242,9 @@ def decode(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str
             samples = count_sample_bytes(audio, path) // audio.getsampwidth()
             return bytes_to_message(keyed.read_message(audio, samples, passphrase_bytes, algorithm))
         header = find_header(audio, path, algorithm)
+        if header is None and passphrase_bytes is not None and has_passphrase_pattern(algorithm):
+            sound = signal_file.sound_in_file(audio, path)
+            return bytes_to_message(signal_keyed.read_message(sound, passphrase_bytes, algorithm))
         if header is None:
             raise NoMessageError("No hidden message was found. Check the file and the algorithm.")
         check_passphrase_use(header, passphrase)

@@ -116,7 +116,7 @@ def fitting_algorithms(message: str, size: AudioSize, encrypted: bool) -> list[s
 
 def find_seconds(length: int, algorithm: SignalAlgorithm, encrypted: bool, frame_rate: int) -> float:
     """Return how many seconds of sound a message of this many bytes needs."""
-    return algorithm.needed_frames(container_overhead(encrypted) + length) / frame_rate
+    return algorithm.needed_frames(container_overhead(encrypted) + length, encrypted) / frame_rate
 
 
 def advise(request: HideRequest) -> str:

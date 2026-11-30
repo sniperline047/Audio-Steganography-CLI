@@ -55,7 +55,7 @@ class HideForm:
             [
                 Choice("The included sample (good for a first try)", value=SAMPLE_WORD),
                 Choice("A WAV file of mine", value=""),
-                Choice("The longer included sample (for echo)", value=LONG_SAMPLE_WORD),
+                Choice("The longer included tune (for echo, spread_spectrum, phase)", value=LONG_SAMPLE_WORD),
             ],
         )
         self.input_file = find_input(self.input_word)
@@ -114,7 +114,7 @@ class HideForm:
             self.prompter.view.note(
                 f"The message is too large for some algorithms. These can hold it: {', '.join(keys)}."
             )
-        elif short:
+        if short:
             self.prompter.view.note(f"The sound is too short for {', '.join(short)}.")
         self.algorithm = self.prompter.choose(
             ALGORITHM_QUESTION, [algorithm_choice(key) for key in keys], instruction=FIRST_IF_UNSURE

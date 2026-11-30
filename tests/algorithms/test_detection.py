@@ -288,7 +288,7 @@ def test_numpy_is_needed_only_after_the_others_found_nothing(
     monkeypatch.setitem(sys.modules, "numpy", None)
     assert decode(str(plain)) == "hidden"
     assert detect(str(echo)) is None
-    assert undetectable_here() == ("echo",)
+    assert undetectable_here() == ("echo", "spread_spectrum", "phase")
     with pytest.raises(NoMessageError):
         decode(str(echo))
     with pytest.raises(MissingLibraryError, match="signal"):

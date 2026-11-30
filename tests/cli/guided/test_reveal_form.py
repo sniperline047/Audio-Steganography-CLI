@@ -80,7 +80,7 @@ def test_a_back_out_of_the_question_leads_to_a_detected_file(
     result = guide(
         REVEAL,
         file("silent.wav"),
-        (UNDETECTED, DOWN * 2 + ENTER),
+        (UNDETECTED, DOWN * 3 + ENTER),
         file("silent.wav"),
         (UNDETECTED, ESCAPE),
         file("plain.wav"),
@@ -222,7 +222,10 @@ def test_a_passphrase_that_finds_nothing_names_what_was_not_looked_for(
     make_wav(name="nothing.wav")
     result = guide(REVEAL, file("nothing.wav"), KEYED, passphrase("wrong"), (NEXT, CTRL_C), leave=False)
     after = result.text.split("Error: No hidden message was found with this passphrase.")[1]
-    assert "Messages of echo cannot be detected here, because NumPy is missing." in after
+    assert (
+        "Messages of echo, spread_spectrum, and phase cannot be detected here, because NumPy is missing."
+        in after
+    )
 
 
 @pytest.mark.needs_crypto
@@ -288,7 +291,10 @@ def test_enter_for_a_file_without_a_message_asks_for_another_file(
     make_wav(name="nothing.wav")
     result = guide(REVEAL, file("nothing.wav"), OTHER_FILE, file("plain.wav"))
     assert (result.code, "Passphrase:" in result.text) == (0, False)
-    assert "No message was detected. lsb_keyed may have made this file." in result.text
+    assert (
+        "No message was detected. lsb_keyed or spread_spectrum may have made this file with a passphrase."
+        in result.text
+    )
     assert "\nplain message\n" in result.text
 
 
@@ -298,3 +304,37 @@ def test_enter_for_a_file_without_a_message_asks_for_another_file(
 def test_leaving_after_a_passphrase_that_finds_nothing(guide: Any, key: str, code: int) -> None:
     result = guide(REVEAL, file("scattered.wav"), KEYED, passphrase("wrong"), (NEXT, key), leave=False)
     assert result.code == code
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_message_in_patterns_that_a_passphrase_decides_can_be_chosen(
+    guide: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
+
+    hidden = str(tmp_path / "spread.wav")
+    encode(
+        str(make_wav(frames=noise_for("spread_spectrum"))),
+        hidden,
+        "in patterns",
+        SPREAD_SPECTRUM,
+        passphrase="sésame",
+    )
+    result = guide(REVEAL, file("spread.wav"), (UNDETECTED, DOWN * 2 + ENTER), passphrase("sésame"))
+    assert (result.code, "\nin patterns\n" in result.text) == (0, True)
+    assert "The same as a command: audiosteg reveal spread.wav -a spread_spectrum\n" in result.text
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_every_other_algorithm_that_a_passphrase_finds_is_offered(
+    guide: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    echo = str(tmp_path / "echo.wav")
+    encode(str(make_wav(frames=noise_for("echo"))), echo, "in the sound", ECHO, passphrase="other")
+    result = guide(REVEAL, file("echo.wav"), passphrase("sésame"), (NEXT, CTRL_C), leave=False)
+    assert "Look for a message of lsb_keyed in this file" in result.text
+    assert "Look for a message of spread_spectrum in this file" in result.text
