@@ -571,3 +571,30 @@ def test_the_longer_sample(run: Any, tmp_path: Path) -> None:
     output = SAMPLE_FILES["sample_long"]
     result = run("compare", "sample", "sample.stego.wav", "--save_difference", output, "--force")
     assert (result.code, "included sample" in result.errors) == (1, True)
+
+
+@pytest.mark.needs_formats
+def test_a_wav_original_can_be_compared_with_a_flac_copy(run: Any, tmp_path: Path) -> None:
+    assert run("hide", "sample", "-m", "Mischief managed", "-o", "copy.flac").code == 0
+    fields = json.loads(run("compare", "sample", "copy.flac", "--json").output)
+    assert fields["quality"] == "Excellent"
+    assert fields["largest_change"] == 1
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("name", "magic"), [("difference.flac", b"fLaC"), ("difference.aiff", b"FORM")])
+def test_the_difference_can_be_saved_as_flac_or_aiff(
+    run: Any, tmp_path: Path, name: str, magic: bytes
+) -> None:
+    assert run("hide", "sample", "-m", "Mischief managed").code == 0
+    assert run("compare", "sample", "sample.stego.wav", "--save_difference", name).code == 0
+    assert (tmp_path / name).read_bytes()[:4] == magic
+    assert json.loads(run("inspect", name, "--json").output)["frames"] > 0
+
+
+def test_the_difference_cannot_be_saved_as_mp3(run: Any, tmp_path: Path) -> None:
+    assert run("hide", "sample", "-m", "Mischief managed").code == 0
+    result = run("compare", "sample", "sample.stego.wav", "--save_difference", "difference.mp3")
+    assert result.code == 1
+    assert "cannot be saved as MP3" in result.errors
+    assert not (tmp_path / "difference.mp3").exists()

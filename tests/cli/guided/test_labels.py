@@ -5,7 +5,7 @@ import pytest
 from audiosteg.algorithms.detection import PASSPHRASE_ONLY
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.guided import explain_form, hide_form, reveal_form
-from audiosteg.cli.guided.labels import algorithm_choice, algorithm_label, explain_choice
+from audiosteg.cli.guided.labels import algorithm_choice, algorithm_label, explain_choice, own_file_hint
 
 EVERY_MISSING = [(), ("no_library",), ("no_numpy",), ("no_library", "no_numpy")]
 
@@ -72,3 +72,15 @@ def test_every_answered_line_fits_in_80_columns(
         *(f"? {reveal_form.UNDETECTED_QUESTION} {algorithm_choice(key).title}" for key in PASSPHRASE_ONLY),
     ]
     assert {line: len(line) for line in lines if len(line) > 80} == {}
+
+
+@pytest.mark.needs_formats
+def test_every_audio_format_is_offered_with_the_library() -> None:
+    assert own_file_hint() == "A WAV, FLAC, AIFF, or MP3 file. An MP3 file gives a WAV copy."
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_other_formats_need_the_library_without_it() -> None:
+    assert own_file_hint() == (
+        "Needs [formats]. A WAV file works without it. FLAC, AIFF, and MP3 files need it."
+    )

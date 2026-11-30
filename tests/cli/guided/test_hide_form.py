@@ -655,3 +655,22 @@ def test_the_passphrase_choice_says_what_it_does_for_spread_spectrum() -> None:
     for key in ("echo", "lsb", "lsb_keyed"):
         form.algorithm = key
         assert form.passphrase_hint() is None
+
+
+@pytest.mark.needs_formats
+def test_a_flac_file_gives_a_flac_copy(
+    guide: Any, encryption: Callable[[bool], None], make_sound: Callable[..., Path], tmp_path: Path
+) -> None:
+    encryption(False)
+    make_sound("song.flac", bytes(8000), sample_width=2)
+    result = guide(
+        START,
+        OWN_FILE,
+        ("Path of the audio file:", f"song.flac{ENTER}"),
+        message("Mischief managed"),
+        FIRST_ALGORITHM,
+        ("Output file [song.stego.flac]:", ENTER),
+    )
+    assert result.code == 0
+    assert (tmp_path / "song.stego.flac").read_bytes()[:4] == b"fLaC"
+    assert decode(str(tmp_path / "song.stego.flac")) == "Mischief managed"
