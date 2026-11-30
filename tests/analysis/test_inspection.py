@@ -167,3 +167,12 @@ def test_a_file_that_is_not_a_wav_file_is_an_error(tmp_path: Path) -> None:
     (tmp_path / "a.wav").write_text("text")
     with pytest.raises(UnsupportedFormatError):
         inspect(str(tmp_path / "a.wav"))
+
+
+@pytest.mark.needs_formats
+def test_a_file_of_another_format_is_decoded_once(
+    make_sound: Callable[..., Path], count_decodes: list[str]
+) -> None:
+    path = str(make_sound("a.flac", bytes(16000), sample_width=2))
+    inspect(path)
+    assert count_decodes == [path]

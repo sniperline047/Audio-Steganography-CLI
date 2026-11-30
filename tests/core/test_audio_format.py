@@ -11,6 +11,7 @@ from audiosteg.core.audio_format import (
     MP3,
     WAV,
     AudioFormat,
+    check_sound,
     check_writable,
     copy_name,
     describe_name,
@@ -81,8 +82,8 @@ def test_the_size_of_an_id3_tag_counts_its_header_and_footer() -> None:
     ("content", "expected"),
     [
         (id3_tag(bytes(50)) + MP3_FRAME, MP3),
-        (id3_tag(bytes(50)) + b"fLaC\0\0\0\x22", FLAC),
         (id3_tag(bytes(50)) + b"junk", MP3),
+        (id3_tag(bytes(50)) + b"fLaC\0\0\0\x22", FLAC),
         (id3_tag(bytes(50), footer=True) + MP3_FRAME, MP3),
         (b"fLaC" + bytes(30), FLAC),
         (b"not audio at all", WAV),
@@ -93,6 +94,22 @@ def test_files_are_known_by_their_content(tmp_path: Path, content: bytes, expect
     path = tmp_path / "song.wav"
     path.write_bytes(content)
     assert detect_format(str(path)) == expected
+
+
+@pytest.mark.parametrize(
+    ("content", "name"),
+    [
+        (b"RIFF\0\0\0\0WAVE", "WAV"),
+        (b"FORM\0\0\0\0AIFC", "AIFF-C"),
+    ],
+)
+def test_a_tag_before_audio_that_is_not_mp3_is_refused(tmp_path: Path, content: bytes, name: str) -> None:
+    path = tmp_path / "song.mp3"
+    path.write_bytes(id3_tag(bytes(50)) + content)
+    with pytest.raises(
+        UnsupportedFormatError, match=rf"^The file starts with a tag \(ID3\).* holds a {name} file\."
+    ):
+        detect_format(str(path))
 
 
 @pytest.mark.parametrize(
@@ -195,3 +212,60 @@ def test_a_name_of_another_format_is_described(
     name: str, audio_format: AudioFormat, expected: str | None
 ) -> None:
     assert describe_name(name, audio_format) == expected
+
+
+@pytest.mark.parametrize(
+    ("channels", "sample_width", "rate", "problem"),
+    [
+        (0, 2, 44100, "has no channels"),
+        (1, 2, 0, "has an invalid sample rate"),
+        (8, 2, 2_000_000_000, "has too high a sample rate"),
+        (1, 4, 2**30, "has too high a sample rate"),
+    ],
+)
+def test_impossible_sounds_are_refused(channels: int, sample_width: int, rate: int, problem: str) -> None:
+    with pytest.raises(UnsupportedFormatError, match=f"^The AIFF file {problem}\\.$"):
+        check_sound("AIFF", channels, sample_width, rate)
+
+
+def test_the_largest_possible_sound_is_allowed() -> None:
+    check_sound("WAV", 1, 1, 2**32 - 1)
+
+
+@pytest.mark.parametrize(
+    ("audio_format", "channels", "rate", "problem", "advice"),
+    [
+        (FLAC, 9, 44100, "FLAC files hold at most 8 channels, and this audio has 9.", ".wav or .aiff"),
+        (
+            FLAC,
+            1,
+            655_351,
+            "FLAC files hold sample rates up to 655,350 Hz, and this audio has 655,351 Hz.",
+            ".wav or .aiff",
+        ),
+        (AIFF, 32_768, 8000, "AIFF files hold at most 32,767 channels, and this audio has 32,768.", ".wav."),
+        (
+            AIFF,
+            1,
+            2**30,
+            "AIFF files hold sample rates up to 1,073,741,823 Hz, and this audio has 1,073,741,824 Hz.",
+            ".wav.",
+        ),
+    ],
+)
+def test_channels_and_rates_a_format_cannot_hold_are_refused(
+    audio_format: AudioFormat, channels: int, rate: int, problem: str, advice: str
+) -> None:
+    with pytest.raises(UnsupportedFormatError) as caught:
+        check_writable(audio_format, 2, channels, rate)
+    assert str(caught.value) == problem
+    assert advice in caught.value.__notes__[0]
+
+
+@pytest.mark.parametrize(
+    ("audio_format", "channels", "rate"), [(FLAC, 8, 655_350), (AIFF, 32_767, 2**30 - 1), (WAV, 40_000, 1)]
+)
+def test_the_largest_channels_and_rates_are_allowed(
+    audio_format: AudioFormat, channels: int, rate: int
+) -> None:
+    check_writable(audio_format, 2, channels, rate)

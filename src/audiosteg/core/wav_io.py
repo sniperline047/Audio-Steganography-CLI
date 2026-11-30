@@ -1,5 +1,7 @@
 """Read and write PCM WAV files. Other formats are read and written as if they were WAV files."""
 
+from __future__ import annotations
+
 import io
 import os
 import stat
@@ -8,14 +10,16 @@ import wave
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from itertools import islice
-from typing import BinaryIO, NamedTuple
+from typing import TYPE_CHECKING, BinaryIO, NamedTuple
 
 from audiosteg.core.aiff import write_aiff
 from audiosteg.core.audio_format import (
     AIFF,
+    AIFF_C,
     FLAC,
     WAV,
     AudioFormat,
+    check_sound,
     check_writable,
     detect_format,
     output_format,
@@ -23,10 +27,14 @@ from audiosteg.core.audio_format import (
 from audiosteg.errors import UnsupportedFormatError
 from audiosteg.utils.safe_write import safe_output
 
+if TYPE_CHECKING:
+    from audiosteg.core.other_formats import SoundInfo
+
 WAVE_FORMAT_IEEE_FLOAT = 3
-MAX_BYTES_PER_SECOND = 2**32 - 1
+WAVE_FORMAT_PCM = 1
 UNKNOWN_DATA_SIZE = 2**32 - 1
 MAX_INPUT_SIZE = 2**30
+MAX_DECODED_SIZE = 2**29
 SCATTERED_BATCH = 2**18
 SCATTERED_BLOCK = 1024
 
@@ -40,13 +48,74 @@ class AudioData(NamedTuple):
     frames: bytearray
 
 
+class PrefixedFile:
+    """A file in memory made of a header and a body, which are read without copying them first."""
+
+    def __init__(self, header: bytes, body: bytearray) -> None:
+        self.header = header
+        self.body = memoryview(body)
+        self.size = len(header) + len(body)
+        self.position = 0
+
+    def read(self, size: int = -1) -> bytes:
+        """Read up to size bytes, or everything that is left."""
+        end = self.size if size < 0 else min(self.position + size, self.size)
+        start, self.position = self.position, max(end, self.position)
+        length = len(self.header)
+        return self.header[start:end] + bytes(self.body[max(start - length, 0) : max(end - length, 0)])
+
+    def seek(self, position: int, whence: int = os.SEEK_SET) -> int:
+        """Move to a position, counted from the start, the current position, or the end."""
+        base = {os.SEEK_SET: 0, os.SEEK_CUR: self.position, os.SEEK_END: self.size}[whence]
+        self.position = max(base + position, 0)
+        return self.position
+
+    def tell(self) -> int:
+        """Return the current position."""
+        return self.position
+
+
 class DecodedWave(wave.Wave_read):
     """A file of another format, decoded into a WAV file in memory."""
 
-    def __init__(self, data: bytes, audio_format: AudioFormat) -> None:
-        super().__init__(io.BytesIO(data))
+    def __init__(self, header: bytes, frames: bytearray, audio_format: AudioFormat) -> None:
+        memory = PrefixedFile(header, frames)
+        super().__init__(memory)  # type: ignore[arg-type]
         self.audio_format = audio_format
-        self.size = len(data)
+        self.size = memory.size
+
+
+class DecodedCache:
+    """
+    The files that were decoded last, so that a command decodes each file only once.
+
+    Two are kept, as compare reads two files at a time.
+    """
+
+    def __init__(self, size: int = 2) -> None:
+        self.size = size
+        self.sounds: dict[tuple[object, ...], tuple[SoundInfo, bytearray]] = {}
+
+    def take(self, key: tuple[object, ...]) -> tuple[SoundInfo, bytearray] | None:
+        """Return the decoded sound of a file and forget it, or return None."""
+        return self.sounds.pop(key, None)
+
+    def keep(self, key: tuple[object, ...], sound: tuple[SoundInfo, bytearray]) -> None:
+        """Remember a decoded sound."""
+        self.sounds[key] = sound
+        self.make_room(self.size)
+
+    def make_room(self, size: int) -> None:
+        """Forget the oldest sounds until at most this many are left."""
+        while len(self.sounds) > size:
+            del self.sounds[next(iter(self.sounds))]
+
+    def forget(self) -> None:
+        """Let the memory of every decoded sound go."""
+        self.sounds.clear()
+
+
+DECODED = DecodedCache()
 
 
 class AudioSize(NamedTuple):
@@ -103,20 +172,54 @@ def open_audio(path: str) -> Iterator[wave.Wave_read]:
             raise UnsupportedFormatError(f"The input is not a valid PCM WAV file: {detail}") from error
 
 
-@contextmanager
-def decode_to_wave(path: str, audio_format: AudioFormat) -> Iterator[wave.Wave_read]:
-    """Decode a file of another format into a WAV file in memory."""
+def decoded_limit(audio_format: AudioFormat) -> int:
+    """Return the largest decoded sound of a format: AIFF is not compressed, so it gets the limit of WAV."""
+    return MAX_INPUT_SIZE if audio_format in (AIFF, AIFF_C) else MAX_DECODED_SIZE
+
+
+def file_key(path: str) -> tuple[object, ...]:
+    """Return what changes when a file is replaced or changed."""
+    stats = os.stat(path)
+    return (os.path.realpath(path), stats.st_ino, stats.st_size, stats.st_mtime_ns, stats.st_ctime_ns)
+
+
+def decode_sound(path: str, audio_format: AudioFormat, keep: bool) -> tuple[SoundInfo, bytearray]:
+    """
+    Decode a file of another format, or take its sound if it was decoded before and is unchanged.
+
+    :param keep: Whether to remember the sound for the next reader, who must not change it
+    """
     from audiosteg.core.other_formats import decode
 
     check_input_size(path)
-    decoded = decode(path, audio_format, MAX_INPUT_SIZE)
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as new_audio:
-        new_audio.setnchannels(decoded.channels)
-        new_audio.setsampwidth(decoded.sample_width)
-        new_audio.setframerate(decoded.frame_rate)
-        new_audio.writeframes(decoded.frames)
-    with DecodedWave(buffer.getvalue(), audio_format) as audio:
+    key = file_key(path)
+    sound = DECODED.take(key)
+    if sound is None:
+        DECODED.make_room(DECODED.size - 1)
+        sound = decode(path, audio_format, decoded_limit(audio_format))
+    info, frames = sound
+    if keep:
+        DECODED.keep(key, (info, frames))
+    return info, frames
+
+
+def wave_header(channels: int, sample_width: int, frame_rate: int, data_size: int) -> bytes:
+    """Return the 44 bytes at the start of a PCM WAV file."""
+    frame_size = channels * sample_width
+    fields = (WAVE_FORMAT_PCM, channels, frame_rate, frame_rate * frame_size, frame_size, 8 * sample_width)
+    return (
+        struct.pack("<4sI4s", b"RIFF", 36 + data_size + data_size % 2, b"WAVE")
+        + struct.pack("<4sIHHIIHH", b"fmt ", 16, *fields)
+        + struct.pack("<4sI", b"data", data_size)
+    )
+
+
+@contextmanager
+def decode_to_wave(path: str, audio_format: AudioFormat) -> Iterator[wave.Wave_read]:
+    """Decode a file of another format into a WAV file in memory, and remember it for the next reader."""
+    info, frames = decode_sound(path, audio_format, keep=True)
+    header = wave_header(info.channels, info.sample_width, info.frame_rate, len(frames))
+    with DecodedWave(header, frames, audio_format) as audio:
         yield audio
 
 
@@ -137,11 +240,7 @@ def check_pcm(audio: wave.Wave_read) -> None:
         raise UnsupportedFormatError("Floating point WAV files are not supported. Use a PCM WAV file.")
     if not 1 <= audio.getsampwidth() <= 4:
         raise UnsupportedFormatError("Only 8, 16, 24, and 32-bit PCM WAV files are supported.")
-    if audio.getframerate() < 1:
-        raise UnsupportedFormatError("The WAV file has an invalid sample rate.")
-    frame_size = audio.getnchannels() * audio.getsampwidth()
-    if frame_size * audio.getframerate() > MAX_BYTES_PER_SECOND:
-        raise UnsupportedFormatError("The WAV file has too high a sample rate.")
+    check_sound("WAV", audio.getnchannels(), audio.getsampwidth(), audio.getframerate())
 
 
 def count_frames(audio: wave.Wave_read, file_size: int) -> int:
@@ -164,7 +263,7 @@ def measure_input(path: str) -> AudioSize:
     if audio_format != WAV:
         from audiosteg.core.other_formats import describe
 
-        found = describe(path, audio_format, MAX_INPUT_SIZE)
+        found = describe(path, audio_format, decoded_limit(audio_format))
         return AudioSize(found.frame_count * found.channels, found.channels, found.frame_rate)
     with open_audio(path) as audio:
         frames = audio.getnframes()
@@ -175,16 +274,17 @@ def measure_input(path: str) -> AudioSize:
         return AudioSize(frames * audio.getnchannels(), audio.getnchannels(), audio.getframerate())
 
 
-def read_sample_width(path: str) -> int:
-    """Return how many bytes each sample of an audio file has, without reading all of it."""
+def read_sound_format(path: str) -> tuple[int, int, int]:
+    """Return the channels, bytes per sample, and sample rate of a file, without reading all of it."""
     check_regular_file(path)
     audio_format = detect_format(path)
     if audio_format != WAV:
         from audiosteg.core.other_formats import describe
 
-        return describe(path, audio_format, MAX_INPUT_SIZE).sample_width
+        found = describe(path, audio_format, decoded_limit(audio_format))
+        return found.channels, found.sample_width, found.frame_rate
     with open_audio(path) as audio:
-        return audio.getsampwidth()
+        return audio.getnchannels(), audio.getsampwidth(), audio.getframerate()
 
 
 def count_input_samples(path: str) -> int:
@@ -193,7 +293,12 @@ def count_input_samples(path: str) -> int:
 
 
 def read_audio(path: str) -> AudioData:
-    """Read a whole audio file."""
+    """Read a whole audio file. The frames belong to the caller, who may change them."""
+    check_regular_file(path)
+    audio_format = detect_format(path)
+    if audio_format != WAV:
+        info, frames = decode_sound(path, audio_format, keep=False)
+        return AudioData(info.channels, info.sample_width, info.frame_rate, frames)
     check_input_size(path)
     with open_audio(path) as audio:
         frame_size = audio.getnchannels() * audio.getsampwidth()
@@ -250,17 +355,18 @@ def read_sorted_low_bytes(audio: wave.Wave_read, samples: Iterable[int]) -> Iter
 def check_output_format(input_path: str, output_path: str) -> AudioFormat:
     """Return the format of a new file by its name, and refuse one that cannot hold these samples exactly."""
     audio_format = output_format(output_path)
-    check_writable(audio_format, read_sample_width(input_path))
+    channels, sample_width, frame_rate = read_sound_format(input_path)
+    check_writable(audio_format, sample_width, channels, frame_rate)
     return audio_format
 
 
 def write_frames(destination: BinaryIO, audio_format: AudioFormat, audio: AudioData) -> None:
     """Write frames in the format of a file of this format."""
-    check_writable(audio_format, audio.sample_width)
+    check_writable(audio_format, audio.sample_width, audio.channels, audio.frame_rate)
     if audio_format == FLAC:
         from audiosteg.core.other_formats import write_flac
 
-        write_flac(destination, audio.channels, audio.sample_width, audio.frame_rate, bytes(audio.frames))
+        write_flac(destination, audio.channels, audio.sample_width, audio.frame_rate, audio.frames)
     elif audio_format == AIFF:
         write_aiff(destination, audio.channels, audio.sample_width, audio.frame_rate, audio.frames)
     else:
@@ -278,7 +384,7 @@ def write_audio(input_path: str, output_path: str, audio: AudioData, overwrite: 
     The output path must come from normalize_output_path.
     """
     audio_format = output_format(output_path)
-    check_writable(audio_format, audio.sample_width)
+    check_writable(audio_format, audio.sample_width, audio.channels, audio.frame_rate)
     with safe_output(input_path, output_path, overwrite) as destination:
         write_frames(destination, audio_format, audio)
 

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import io
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib.util import find_spec
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
-from audiosteg.core.audio_format import MP3, AudioFormat
+from audiosteg.core.aiff import check_aiff_header
+from audiosteg.core.audio_format import AIFF, AIFF_C, MP3, AudioFormat, check_sound
 from audiosteg.errors import MissingLibraryError, UnsupportedFormatError
 
 if TYPE_CHECKING:
@@ -20,40 +22,55 @@ MP3_SAMPLE_WIDTH = 2
 SAMPLE_WIDTHS = {"PCM_S8": 1, "PCM_U8": 1, "PCM_16": 2, "PCM_24": 3, "PCM_32": 4}
 FLAC_SUBTYPES = {1: "PCM_S8", 2: "PCM_16", 3: "PCM_24"}
 FLOATS = ("FLOAT", "DOUBLE")
+OLDEST_LIBSNDFILE = (1, 2, 2)
+UNKNOWN_LENGTH = 2**63 - 1
+NOT_READABLE = 7
+INSTALL_HINT = 'To install it, run: pip install ".[formats]"'
 
 
-class DecodedAudio(NamedTuple):
-    """The properties and the samples of a file, as a PCM WAV file stores them."""
+class SoundInfo(NamedTuple):
+    """The properties of a file, with samples as a PCM WAV file stores them."""
 
     channels: int
     sample_width: int
     frame_rate: int
-    frames: bytes
     frame_count: int
 
 
+def version_numbers(version: str) -> tuple[int, ...]:
+    """Return the numbers at the start of a version, such as (1, 2, 2) for 1.2.2-exp."""
+    found = re.match(r"\d+(\.\d+)*", version)
+    return tuple(int(number) for number in found[0].split(".")) if found else ()
+
+
 def load_soundfile(format_name: str) -> ModuleType:
-    """Import soundfile only when it is needed."""
+    """Import soundfile only when it is needed, and refuse a libsndfile that is too old."""
     try:
         import soundfile
     except (ImportError, OSError) as error:
         missing = MissingLibraryError(
-            f"{format_name} files need an optional library (soundfile). "
-            'To install it, run: pip install ".[formats]"'
+            f"{format_name} files need an optional library (soundfile). {INSTALL_HINT}"
         )
         missing.add_note("Without it, WAV files can still be used.")
         raise missing from error
+    version = str(getattr(soundfile, "__libsndfile_version__", ""))
+    if version_numbers(version) < OLDEST_LIBSNDFILE:
+        old = MissingLibraryError(
+            f"{format_name} files need libsndfile 1.2.2 or newer, but soundfile uses libsndfile "
+            f"{version or 'of an unknown version'}, probably an old one of this system."
+        )
+        old.add_note(
+            "Update libsndfile, or install soundfile with its own libsndfile: "
+            "pip install --force-reinstall --only-binary soundfile soundfile"
+        )
+        raise old
     module: ModuleType = soundfile
     return module
 
 
 def has_soundfile() -> bool:
-    """Say whether FLAC, AIFF, and MP3 files can be used here."""
-    try:
-        load_soundfile("")
-    except MissingLibraryError:
-        return False
-    return True
+    """Say whether soundfile is installed, without importing it."""
+    return find_spec("soundfile") is not None
 
 
 def find_sample_width(subtype: str, audio_format: AudioFormat) -> int:
@@ -82,7 +99,7 @@ def to_wav_bytes(values: NDArray[np.int32], sample_width: int) -> bytes:
     return shifted.astype(f"<i{sample_width}").tobytes()
 
 
-def from_wav_bytes(frames: bytes | bytearray, sample_width: int) -> NDArray[np.int32]:
+def from_wav_bytes(frames: bytes | bytearray | memoryview, sample_width: int) -> NDArray[np.int32]:
     """Return the samples of a WAV file as numbers that fill all 32 bits."""
     import numpy as np
 
@@ -98,61 +115,103 @@ def from_wav_bytes(frames: bytes | bytearray, sample_width: int) -> NDArray[np.i
     return shifted
 
 
+def describe_size(limit: int) -> str:
+    """Return a limit in words, such as 512 MiB or 1 GiB."""
+    return f"{limit >> 30} GiB" if limit % (1 << 30) == 0 else f"{limit >> 20} MiB"
+
+
+def too_large(limit: int) -> UnsupportedFormatError:
+    """Return the error for a decoded sound above the limit."""
+    return UnsupportedFormatError(f"The decoded sound is too large. The limit is {describe_size(limit)}.")
+
+
+def explain_failure(error: Any, audio_format: AudioFormat) -> UnsupportedFormatError:
+    """Explain why libsndfile could not read a file."""
+    if error.code == NOT_READABLE:
+        kind = "MPEG" if audio_format == MP3 else audio_format.name
+        detail = f"it is damaged or holds no {kind} audio"
+    else:
+        detail = (error.error_string or "the file is damaged").removesuffix(".")
+    return UnsupportedFormatError(f"The input is not a valid {audio_format.name} file: {detail}.")
+
+
 @contextmanager
-def open_sound(path: str, audio_format: AudioFormat, limit: int) -> Iterator[tuple[Any, DecodedAudio]]:
+def open_sound(path: str, audio_format: AudioFormat, limit: int) -> Iterator[tuple[Any, SoundInfo]]:
     """
-    Open a file and describe it without decoding it. Its frames are left empty.
+    Open a file and describe it without decoding it, refusing anything that could not be decoded safely.
 
     :param limit: The largest number of sample bytes
     """
     soundfile = load_soundfile(audio_format.name)
+    if audio_format in (AIFF, AIFF_C):
+        with open(path, "rb") as header:
+            check_aiff_header(header)
     try:
         with soundfile.SoundFile(path) as source:
             if source.format != audio_format.name.removesuffix("-C"):
                 raise UnsupportedFormatError(f"The input is not a valid {audio_format.name} file.")
             sample_width = find_sample_width(source.subtype, audio_format)
-            if source.frames * source.channels * sample_width > limit:
-                raise UnsupportedFormatError("The decoded sound is too large. The limit is 1 GiB.")
-            yield source, DecodedAudio(source.channels, sample_width, source.samplerate, b"", source.frames)
+            if source.frames == UNKNOWN_LENGTH:
+                raise UnsupportedFormatError(
+                    f"The {audio_format.name} file does not state its length (a streamed file). "
+                    "Save it again as a normal file."
+                )
+            check_sound(audio_format.name, source.channels, sample_width, source.samplerate)
+            if audio_format != MP3 and source.frames * source.channels * sample_width > limit:
+                raise too_large(limit)
+            yield source, SoundInfo(source.channels, sample_width, source.samplerate, source.frames)
     except soundfile.LibsndfileError as error:
-        detail = error.error_string or "the file is damaged"
-        message = f"The input is not a valid {audio_format.name} file: {detail}"
-        raise UnsupportedFormatError(message) from error
+        raise explain_failure(error, audio_format) from error
 
 
-def describe(path: str, audio_format: AudioFormat, limit: int) -> DecodedAudio:
-    """Describe a file without decoding it. Its frames are left empty."""
-    with open_sound(path, audio_format, limit) as (_, description):
-        return description
+def describe(path: str, audio_format: AudioFormat, limit: int) -> SoundInfo:
+    """Describe a file without decoding it."""
+    with open_sound(path, audio_format, limit) as (_, info):
+        return info
 
 
-def decode(path: str, audio_format: AudioFormat, limit: int) -> DecodedAudio:
+def decode(path: str, audio_format: AudioFormat, limit: int) -> tuple[SoundInfo, bytearray]:
     """
-    Read a whole file and return its samples as a PCM WAV file stores them.
+    Read a whole file and return its samples as a PCM WAV file stores them, in one buffer.
 
-    :param limit: The largest number of sample bytes, checked before anything is decoded
+    The buffer has its final size from the start, except for MP3, whose length is often only estimated.
+
+    :param limit: The largest number of sample bytes, checked before decoding and again while decoding
     """
-    with open_sound(path, audio_format, limit) as (source, description):
-        if audio_format == MP3:
-            frames = source.read(dtype="int16").astype("<i2").tobytes()
-        else:
-            frames = b"".join(
-                to_wav_bytes(block, description.sample_width)
-                for block in source.blocks(BLOCK_FRAMES, dtype="int32", always_2d=True)
+    mp3 = audio_format == MP3
+    with open_sound(path, audio_format, limit) as (source, info):
+        frame_size = info.channels * info.sample_width
+        frames = bytearray(0 if mp3 else info.frame_count * frame_size)
+        filled = 0
+        for block in source.blocks(BLOCK_FRAMES, dtype="int16" if mp3 else "int32", always_2d=True):
+            end = filled + len(block) * frame_size
+            if end > limit:
+                raise too_large(limit)
+            frames[filled:end] = (
+                memoryview(block.astype("<i2", copy=False)).cast("B")
+                if mp3
+                else to_wav_bytes(block, info.sample_width)
             )
-    frame_size = description.channels * description.sample_width
-    return description._replace(frames=frames, frame_count=len(frames) // frame_size)
+            filled = end
+        del frames[filled:]
+    return info._replace(frame_count=filled // frame_size), frames
 
 
 def write_flac(
-    destination: BinaryIO, channels: int, sample_width: int, frame_rate: int, frames: bytes
+    destination: BinaryIO, channels: int, sample_width: int, frame_rate: int, frames: bytes | bytearray
 ) -> None:
-    """Write PCM samples in WAV order as a FLAC file."""
+    """Write PCM samples in WAV order as a FLAC file, a block at a time."""
     soundfile = load_soundfile("FLAC")
-    values = from_wav_bytes(frames, sample_width).reshape(-1, channels)
-    encoded = io.BytesIO()
-    with soundfile.SoundFile(
-        encoded, "w", frame_rate, channels, FLAC_SUBTYPES[sample_width], format="FLAC"
-    ) as target:
-        target.write(values)
-    destination.write(encoded.getbuffer())
+    frame_size = channels * sample_width
+    block = BLOCK_FRAMES * frame_size
+    try:
+        with (
+            soundfile.SoundFile(
+                destination, "w", frame_rate, channels, FLAC_SUBTYPES[sample_width], format="FLAC"
+            ) as target,
+            memoryview(frames) as view,
+        ):
+            for start in range(0, len(frames) // frame_size * frame_size, block):
+                target.write(from_wav_bytes(view[start : start + block], sample_width).reshape(-1, channels))
+    except soundfile.LibsndfileError as error:
+        raise UnsupportedFormatError(f"The FLAC file could not be written: {error.error_string}") from error

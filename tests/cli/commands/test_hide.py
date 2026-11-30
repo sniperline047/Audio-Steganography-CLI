@@ -850,3 +850,14 @@ def test_a_flac_input_without_the_library_is_explained(run: Any, tmp_path: Path)
         in (result.errors)
     )
     assert "Without it, WAV files can still be used." in result.errors
+
+
+@pytest.mark.parametrize(("channels", "name"), [(9, "out.flac"), (40_000, "out.aiff")])
+def test_channels_a_format_cannot_hold_are_refused_before_the_message_is_read(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path, channels: int, name: str
+) -> None:
+    make_wav(channels=channels, frames=bytes(channels * 10))
+    result = run("hide", "input.wav", "-o", name, stdin=b"never read")
+    assert result.code == 1
+    assert "channels, and this audio has" in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]

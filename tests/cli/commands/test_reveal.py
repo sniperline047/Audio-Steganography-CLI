@@ -470,3 +470,14 @@ def test_the_hint_names_every_algorithm_that_only_a_passphrase_finds(
         in result.errors
     )
     assert "add -a lsb_keyed or -a spread_spectrum." in result.errors
+
+
+@pytest.mark.needs_formats
+def test_a_flac_file_is_decoded_once(
+    run: Any, make_sound: Callable[..., Path], count_decodes: list[str]
+) -> None:
+    make_sound("song.flac", bytes(16000), sample_width=2)
+    assert run("hide", "song.flac", "-m", "Mischief managed").code == 0
+    count_decodes.clear()
+    assert run("reveal", "song.stego.flac").output == "Mischief managed"
+    assert len(count_decodes) == 1

@@ -8,6 +8,12 @@ from audiosteg.errors import UnsupportedFormatError
 ID3_HEADER_SIZE = 10
 ID3_FOOTER_FLAG = 0x10
 SNIFF_BYTES = 12
+MAX_BYTES_PER_SECOND = 2**32 - 1
+FLAC_MAX_WIDTH = 3
+FLAC_MAX_CHANNELS = 8
+FLAC_MAX_RATE = 655_350
+AIFF_MAX_CHANNELS = 32_767
+AIFF_MAX_RATE = 2**30 - 1
 
 
 @dataclass(frozen=True)
@@ -81,7 +87,7 @@ def detect_format(path: str) -> AudioFormat:
     """
     Return the format of a file by its content, not its name. Unknown files count as WAV.
 
-    A tag at the start, as many MP3 files have, is skipped.
+    A tag at the start, as many MP3 files have, is skipped. Only MP3 or FLAC audio may follow it.
     """
     with open(path, "rb") as source:
         head = source.read(SNIFF_BYTES)
@@ -90,6 +96,11 @@ def detect_format(path: str) -> AudioFormat:
             source.seek(skipped)
             head = source.read(SNIFF_BYTES)
     found = format_of_bytes(head)
+    if skipped and found in (WAV, AIFF, AIFF_C):
+        raise UnsupportedFormatError(
+            f"The file starts with a tag (ID3), as MP3 files do, but then holds a {found.name} file. "
+            f"Such files are not supported. Remove the tag, or save the {found.name} file again."
+        )
     if skipped and found is None:
         return MP3
     return WAV if found is None else found
@@ -109,14 +120,54 @@ def output_format(path: str) -> AudioFormat:
     return next((known for known in WRITABLE if extension in known.extensions), WAV)
 
 
-def check_writable(audio_format: AudioFormat, sample_width: int) -> None:
-    """Refuse samples that a format cannot hold exactly."""
-    if audio_format == FLAC and sample_width > 3:
-        refusal = UnsupportedFormatError(
-            f"FLAC files hold at most 24 bits per sample, and this audio has {8 * sample_width}."
+def check_sound(name: str, channels: int, sample_width: int, frame_rate: int) -> None:
+    """Refuse a channel count or sample rate that no file of this kind can hold or play."""
+    if channels < 1:
+        raise UnsupportedFormatError(f"The {name} file has no channels.")
+    if frame_rate < 1:
+        raise UnsupportedFormatError(f"The {name} file has an invalid sample rate.")
+    if channels * sample_width * frame_rate > MAX_BYTES_PER_SECOND:
+        raise UnsupportedFormatError(f"The {name} file has too high a sample rate.")
+
+
+def refuse_output(problem: str, advice: str) -> None:
+    """Refuse an output format, and say which formats to use instead."""
+    refusal = UnsupportedFormatError(problem)
+    refusal.add_note(advice)
+    raise refusal
+
+
+def check_writable(
+    audio_format: AudioFormat, sample_width: int, channels: int = 1, frame_rate: int = 1
+) -> None:
+    """Refuse samples that a format cannot hold exactly, before anything is written."""
+    if audio_format == FLAC:
+        if sample_width > FLAC_MAX_WIDTH:
+            refuse_output(
+                f"FLAC files hold at most 24 bits per sample, and this audio has {8 * sample_width}.",
+                "Choose an output name that ends in .wav or .aiff.",
+            )
+        if channels > FLAC_MAX_CHANNELS:
+            refuse_output(
+                f"FLAC files hold at most {FLAC_MAX_CHANNELS} channels, and this audio has {channels:,}.",
+                "Choose an output name that ends in .wav or .aiff.",
+            )
+        if frame_rate > FLAC_MAX_RATE:
+            refuse_output(
+                f"FLAC files hold sample rates up to {FLAC_MAX_RATE:,} Hz, "
+                f"and this audio has {frame_rate:,} Hz.",
+                "Choose an output name that ends in .wav or .aiff.",
+            )
+    if audio_format == AIFF and channels > AIFF_MAX_CHANNELS:
+        refuse_output(
+            f"AIFF files hold at most {AIFF_MAX_CHANNELS:,} channels, and this audio has {channels:,}.",
+            "Choose an output name that ends in .wav.",
         )
-        refusal.add_note("Choose an output name that ends in .wav or .aiff.")
-        raise refusal
+    if audio_format == AIFF and frame_rate > AIFF_MAX_RATE:
+        refuse_output(
+            f"AIFF files hold sample rates up to {AIFF_MAX_RATE:,} Hz, and this audio has {frame_rate:,} Hz.",
+            "Choose an output name that ends in .wav.",
+        )
 
 
 def keeps_format(audio_format: AudioFormat) -> AudioFormat:

@@ -1,5 +1,8 @@
 """Tests for audiosteg/cli/guided/labels.py."""
 
+import subprocess
+import sys
+
 import pytest
 
 from audiosteg.algorithms.detection import PASSPHRASE_ONLY
@@ -84,3 +87,14 @@ def test_other_formats_need_the_library_without_it() -> None:
     assert own_file_hint() == (
         "Needs [formats]. A WAV file works without it. FLAC, AIFF, and MP3 files need it."
     )
+
+
+def test_offering_files_does_not_import_soundfile() -> None:
+    script = (
+        "import sys\n"
+        "from audiosteg.cli.guided import hide_form\n"
+        "from audiosteg.cli.guided.labels import own_file_hint\n"
+        "own_file_hint()\n"
+        "assert 'soundfile' not in sys.modules and 'numpy' not in sys.modules, sorted(sys.modules)\n"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True)

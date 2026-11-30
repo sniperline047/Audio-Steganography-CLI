@@ -36,7 +36,7 @@ from audiosteg.cli import passphrase as passphrase_module
 from audiosteg.cli import player
 from audiosteg.cli.commands.hide import SAMPLE_FILE
 from audiosteg.cli.main import main
-from audiosteg.core import crypto
+from audiosteg.core import crypto, wav_io
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -180,6 +180,30 @@ def repository_audio_is_untouched() -> Iterator[None]:
     before = repository_audio()
     yield
     assert repository_audio() == before
+
+
+@pytest.fixture(autouse=True)
+def nothing_decoded() -> Iterator[None]:
+    """Start and end every test without a remembered decoded sound."""
+    wav_io.DECODED.forget()
+    yield
+    wav_io.DECODED.forget()
+
+
+@pytest.fixture
+def count_decodes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Count how often a file of another format is decoded."""
+    from audiosteg.core import other_formats
+
+    decoded: list[str] = []
+    real = other_formats.decode
+
+    def counting(path: str, *args: Any) -> Any:
+        decoded.append(path)
+        return real(path, *args)
+
+    monkeypatch.setattr(other_formats, "decode", counting)
+    return decoded
 
 
 @pytest.fixture

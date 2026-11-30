@@ -28,7 +28,7 @@ from audiosteg.core.message_codec import message_to_bytes
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.stego_file import count_message_bytes, hide_message, message_fits
 from audiosteg.core.wav_io import AudioSize, check_output_format, measure_input
-from audiosteg.errors import CapacityError, PassphraseRequiredError, UnsafeOutputError
+from audiosteg.errors import CapacityError, PassphraseRequiredError, UnsafeOutputError, UnsupportedFormatError
 from audiosteg.utils.output_path import check_output_path, normalize_output_path
 from audiosteg.utils.text import escape_text
 
@@ -74,7 +74,7 @@ def default_output(input_file: str) -> str:
     """Return the name of the output file, in the current folder. A lossless file keeps its format."""
     try:
         audio_format = detect_format(input_file)
-    except OSError:
+    except (OSError, UnsupportedFormatError):
         audio_format = WAV
     return copy_name(input_file, audio_format, "stego")
 
