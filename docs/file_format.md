@@ -379,6 +379,6 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 - A short or common passphrase can be guessed. Use a long one that you use nowhere else.
 - A lost passphrase cannot be recovered.
 - Two messages that only a passphrase finds can live side by side in one file, each with its own passphrase: hide with `SPREAD_SPECTRUM` first and then with `LSB_KEYED`, which changes only lowest bits. Neither is detected without its passphrase.
-- Editing the audio, or saving it in a lossy format such as MP3, destroys a message of the `lsb` family. Messages of `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` may survive some of it, but nothing is promised. Saving as WAV, FLAC, or AIFF keeps every message exactly.
+- Editing the audio, or saving it in a lossy format such as MP3, destroys a message of the `lsb` family. Messages of `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` may survive some of it, but nothing is promised. Saving as WAV, FLAC, or AIFF keeps every message exactly. [What can the map survive?](robustness.md) measures 17 kinds of damage on six sounds.
 
 This is a learning project and has not been audited.

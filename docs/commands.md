@@ -9,13 +9,15 @@ audiosteg verify sample.stego.wav -m "Hello"
 audiosteg inspect sample.stego.wav
 audiosteg compare sample sample.stego.wav
 audiosteg explain lsb
+audiosteg attack sample.stego.wav --with noise:30dB
+audiosteg attack sample_long --table
 audiosteg algorithms
 audiosteg --version
 ```
 
 Add `--help` to any command to see its options and examples. Help is always text, even with `--json`.
 
-The word `sample` as the input of `hide`, `inspect`, `compare`, or `explain --file` means the tune that is included in the package, and `sample_long` means a longer one, which is long enough for `echo`, `spread_spectrum`, and `phase`. To use a file named `sample`, write `./sample`, and the same for `sample_long`.
+The word `sample` as the input of `hide`, `inspect`, `compare`, `attack`, or `explain --file` means the tune that is included in the package, and `sample_long` means a longer one, which is long enough for `echo`, `spread_spectrum`, and `phase`. To use a file named `sample`, write `./sample`, and the same for `sample_long`.
 
 ## hide
 
@@ -414,6 +416,30 @@ Try it
   audiosteg compare sample_long sample_long.stego.wav --details
 ```
 
+## attack
+
+Damages a copy of an audio file on purpose and checks whether its message survived, or, with `--table`, hides a message with every algorithm and shows which attacks each one survives. It needs the `signal` extra. The message is never shown.
+
+```bash
+audiosteg attack song.stego.wav --with noise:30dB
+audiosteg attack song.stego.wav --with gain:-6dB --with echo -o worse.wav
+audiosteg attack sample_long --table
+audiosteg attack sample_long --table -a phase --with low_pass:4000Hz
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--with ATTACK` | An attack and its value, such as `noise:30dB`, `gain:-6dB`, `bits:8`, `resample:22050Hz`, `cut_start:0.5s`, `cut_end:0.5s`, `shift:10ms`, `low_pass:4000Hz`, `high_pass:200Hz`, `echo:80ms`, `reverb:0.4s`, `invert`, `dc:1%`, or `mono`. Without a value, the default. Repeat it to apply several in order. With `--table`, only these |
+| `--table` | Hide a message with every algorithm and try every attack on it. Writes no file |
+| `-m TEXT`, `--message_file FILE` | With `--table`, the message (default: the oath, 41 bytes) |
+| `-a`, `--algorithm` | With `--table`, only these algorithms (repeat it). Without it, the algorithm of the message, instead of detecting it |
+| `-p`, `--passphrase_file FILE` | Read an encrypted or keyed message, or with `--table` add `lsb_keyed` and `spread_spectrum` with the passphrase |
+| `--seed N` | The seed of `noise` and `reverb` (default: 7) |
+| `-o`, `--output` | The damaged copy (default: `INPUT.damaged.wav`, or `.flac` or `.aiff` for such input, in this folder) |
+| `--force` | Replace an existing output file |
+
+See [What can the map survive?](robustness.md) for every attack, the measured tables, and what they mean.
+
 ## algorithms
 
 Lists the names that `-a` accepts, each with the full name of the algorithm, such as `Enhanced LSB (2 bit)` for `lsb_2`, and one line about it.
@@ -439,6 +465,7 @@ The JSON document has `ok` and `command`, and:
 | `inspect` | `file`, `format` (`WAV`, `FLAC`, `AIFF`, `AIFF-C`, or `MP3`), `name_problem` (such as `the name ends in .wav` for a FLAC file, or `null`), `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), `at_most` (if it is `true`, the sound decides how much really fits), and `empty_only` (`true` if `plain` is 0 but an empty plain message may still fit, for `echo`, `spread_spectrum`, and `phase`)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
 | `compare` | `original`, `encoded`, `first_frame`, `frames`, `total_frames`, `identical`, `quality`, the numbers below, `difference` (`file`, which is absolute, `gain`, and `capped`, or `null`) |
 | `explain` | Without a name, like `algorithms`. With one, `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like`, `frames_per_bit`, `letter`, `utf_8`, `file`, `first_frame`, `silent`, `how`, `demo_seed`, `samples`, `groups`, `read_back`, `largest_possible_change`, `strengths`, `weaknesses`. For `echo` also `delays`, `level`, `gain`, `blocks`. For `spread_spectrum` also `level`, `gain`, `blocks`, `chips`, `matches`. For `phase` also `level`, `gain`, `blocks`, `bins` |
+| `attack` | See [Output for programs](robustness.md#output-for-programs) |
 | `algorithms` | `algorithms`: a list of `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like` (the algorithm that its messages are reported as, or `null`), and `frames_per_bit` (`null` unless whole blocks of sound carry the bits) |
 | `--version` | `version` (`command` is `null`) |
 | Error | `error`: `type`, `message`, `hint` (or `null`), `exit_code` |
@@ -451,7 +478,7 @@ With `echo`, `samples_per_group` counts the samples of one channel, `samples` an
 
 With `spread_spectrum` and `phase`, the same fields are empty or `null`. `level` is the strength (`spread_spectrum`) or the margin in degrees (`phase`). Every item of `blocks` has `block`, `hidden_bit`, `score_before` and `score_after` (from -1 to +1, above 0 means 1), and `read_bit`, and with `phase` also `turned` (how many phases turned) and `largest_turn` (in degrees). `chips` are the first 16 chips of the pattern of block 1, `matches` how much the clearest block matches its pattern when it is moved by -20 to 20 frames, and `bins` the first and last frequency that `phase` uses.
 
-`ok` says whether the command finished. If `verify` finds a difference, `ok` is `true`, `exact_match` is `false`, and the exit code is 1. Paths in these fields are as given, except `output` and the file of `difference`, which are absolute, and the inputs `sample` and `sample_long`, which are shown as the paths of the included files. Only `reveal` shows a message. A passphrase is never shown.
+`ok` says whether the command finished. If `verify` finds a difference, `ok` is `true`, `exact_match` is `false`, and the exit code is 1. Paths in these fields are as given, except `output` and the file of `difference`, which are absolute, and the inputs `sample` and `sample_long`, which are shown as the paths of the included files. Only `reveal` shows a message; `attack` never does. A passphrase is never shown.
 
 The error types are `usage`, `cancelled`, `interrupted`, `input_ended`, `out_of_memory`, `file`, `file_exists`, `file_not_found`, `invalid_value`, `capacity`, `damaged_message`, `invalid_message`, `missing_library`, `no_message`, `not_encrypted`, `passphrase_required`, `unsafe_output`, `unsuitable_audio`, `unsupported_format`, and `wrong_passphrase`.
 
@@ -468,7 +495,7 @@ If the output is closed (for example, by a pipe such as `| head`), the code is 1
 
 ## Guided mode
 
-`audiosteg` without a command shows a menu to hide, reveal, and verify messages, to inspect and compare files, and to explain and list the algorithms. It asks for everything it needs:
+`audiosteg` without a command shows a menu to hide, reveal, and verify messages, to inspect and compare files, to explain and list the algorithms, and to damage a copy to see what survives. It asks for everything it needs:
 
 - The arrow keys and Enter choose from a menu. Enter at a text question accepts the default in brackets.
 - Back, or the Esc key, returns to the question before.

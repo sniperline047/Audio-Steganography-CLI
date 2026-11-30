@@ -63,10 +63,12 @@ Audio-Steganography-CLI/
 │   │   ├── registry.py     The names of the algorithms
 │   │   └── spread_spectrum.py Faint patterns in blocks of sound
 │   ├── analysis/
+│   │   ├── attacks.py      Damage to a sound on purpose
 │   │   ├── difference.py   The amplified difference
 │   │   ├── echo_walkthrough.py One character as echoes
 │   │   ├── inspection.py   What a file is and holds
 │   │   ├── quality.py      The metrics
+│   │   ├── robustness.py   Which messages survive which attack
 │   │   ├── samples.py      Samples as numbers, block by block
 │   │   ├── signal_walkthrough.py One character as patterns or phases
 │   │   ├── walkthrough.py  One character in real samples
@@ -74,6 +76,7 @@ Audio-Steganography-CLI/
 │   ├── cli/
 │   │   ├── commands/       One file per command
 │   │   ├── accuracy.py     Message comparison
+│   │   ├── attack_view.py  Text and JSON of attack
 │   │   ├── change_view.py  Changed samples of explain
 │   │   ├── compare_view.py Text and JSON of compare
 │   │   ├── echo_view.py    Text and JSON of explain echo
