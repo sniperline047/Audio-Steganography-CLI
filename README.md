@@ -292,7 +292,7 @@ Hidden bits changed: 52%
 
 A whisper of hiss, 30 dB quieter than the tune, and the `lsb` map is gone: about half of its bits are wrong, which is as good as random. Try `--with invert` (the sound upside down) and the same map survives, because `-x` has the same lowest bit as `x`. Chain spells with more `--with`, such as `--with gain:-6dB --with echo:80ms`.
 
-Want the whole duel at once? `--table` hides the oath with every algorithm, casts 17 spells on each copy, and shows what survived, with a line on why. Four rows of it, for the three that hide in the sound itself:
+Want the whole duel at once? `--table` hides the oath with every algorithm, casts 18 spells on each copy, and shows what survived, with a line on why. Four rows of it, for the three that hide in the sound itself:
 
 ```bash
 audiosteg attack sample_long --table
@@ -302,14 +302,14 @@ audiosteg attack sample_long --table
 Hidden in the sound  echo    spread_spectrum  phase
 noise:20dB           -- 10%  ok 1%            ok 3%
 gain:-6dB            ok 0%   ok 0%            ok 0%
-low_pass:4000Hz      ok 1%   -- 11%           dmg 5%
+low_pass:4000Hz      -- 4%   -- 61%           -- 81%
 invert               ok 0%   -- 100%          -- 100%
 ```
 
 The honest scorecard, measured on six sounds:
 
-- The `lsb` family survives almost nothing: 2 to 4 of 17 spells. Noise, any change of volume, resampling, filters, and reverb all wipe it. It survives `invert` and an even `dc` offset, and a cut at the end or an 80 ms echo only by luck, because a short message sits in the first few milliseconds.
-- `echo`, `spread_spectrum`, and `phase` survive 5 to 14 of 17, depending on the sound. `spread_spectrum` is the steadiest (11 to 13), but a 4 kHz low-pass filter usually breaks it.
+- The `lsb` family survives almost nothing: 2 to 4 of 18 spells. Noise, any change of volume, resampling, filters, and reverb all wipe it. It survives `invert` and an even `dc` offset, and a cut at the end or an 80 ms echo only by luck, because a short message sits in the first few milliseconds.
+- `echo`, `spread_spectrum`, and `phase` survive 5 to 15 of 18, depending on the sound. A real low-pass filter, like an old telephone, breaks `spread_spectrum` and `phase` even at 8 kHz: it delays and turns each pitch a little, which to them is like a tiny shift. `echo` survives it more often.
 - Nothing survives a cut at the start or 10 ms of added silence: no algorithm searches for where its message starts.
 - `invert` is a weak spot of `spread_spectrum` and `phase`: they read every bit the wrong way round (100% wrong), so the map vanishes, though ears hear no difference.
 - A damaged map is never read out as the wrong words: checksums and error correction catch it.
