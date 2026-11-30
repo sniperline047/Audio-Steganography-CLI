@@ -373,7 +373,9 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 
 ## MP3 output
 
-`hide` saves a message of `ECHO`, `SPREAD_SPECTRUM`, or `PHASE` as MP3 when the output name ends in `.mp3`, and an MP3 input with one of them gets an MP3 copy by default. The `lsb` family is refused: MP3 throws away the lowest bits, exactly where it hides. It needs the `formats` extra, which bundles LAME (the encoder) and mpg123 (the decoder) inside libsndfile.
+`hide` saves a message of `ECHO`, `SPREAD_SPECTRUM`, or `PHASE` as MP3 when the output name ends in `.mp3`, and an MP3 input with one of them gets an MP3 copy by default. The `lsb` family is refused. It needs the `formats` extra, which bundles LAME (the encoder) and mpg123 (the decoder) inside libsndfile.
+
+**Why some messages survive MP3 and others don't.** MP3 does not keep samples at all. It splits the sound into frequency bands, rounds each band as coarsely as ears allow, and rebuilds every sample from those rounded bands. On `sample_long` at 128 kbps, the rebuilt samples are a median of 84 steps away from the originals, so the lowest bit of a sample comes back right only 50% of the time, which is chance: an `lsb` map is written in ink that MP3 scrubs off. `SPREAD_SPECTRUM` survives because each bit is a vote of 1,024 samples against a pattern, and the rounding errors of so many samples mostly cancel out, like ink that soaked into the parchment. `PHASE` survives best because it lives in strong pitches between 2.8 and 5.3 kHz, which the encoder keeps precisely, phase included. `ECHO` needs a loud echo, because the encoder smooths a quiet copy of the sound away.
 
 ### Bitrate
 
@@ -402,9 +404,11 @@ MP3 decoders differ a little, and an encoder decides what to throw away from the
 1. Hide the message at that level, as for a WAV file, including the check that the result reads back as WAV and the refusal of older messages.
 2. Encode the result as MP3 in memory.
 3. Decode those exact bytes from the start, without seeking, as `reveal` will.
-4. Read the message with the same algorithm and passphrase. It counts only if it is read exactly, and its error correction was not strained: the hardest part needed at most half of what Reed-Solomon can correct (strain 0.5 or less, as for WAV).
+4. Read the message with the same algorithm and passphrase. It counts only if it is read exactly, and its error correction was not strained: the hardest part needed less than half of what Reed-Solomon can correct (strain below 0.5). WAV accepts 0.5 itself; MP3 does not, because other decoders change a few samples and pushed messages read at exactly 0.5 to 0.59 to 0.68.
 
-The first level that passes is saved, and `hide` says the bitrate, the level, and the SNR of the change for the message, measured before the encoder. If a level reads back exactly but only with strain above 0.5, the strongest such level is saved with a warning that another decoder may fail. If no level reads back, nothing is saved.
+The first level that passes is saved, and `hide` says the bitrate, the level, and the SNR of the change for the message, measured before the encoder. If a level reads back exactly but only with strain of 0.5 or more, the strongest such level is saved with a warning that another decoder may fail. If no level reads back, nothing is saved.
+
+A loud sound can be made quieter as a whole, so that the change does not clip, as for WAV. The SNR then compares the change with the original at that lower volume, so that the quieter file does not count as part of the message, and `hide` says separately by how many dB the volume was lowered. The encoder can still overshoot the loudest samples by a little, so a few of them may clip when the MP3 file is decoded; the check above reads the decoded sound, so it covers that.
 
 | Algorithm | Levels for MP3 |
 | --- | --- |
@@ -412,19 +416,23 @@ The first level that passes is saved, and `hide` says the bitrate, the level, an
 | `SPREAD_SPECTRUM` | 2%, 5%, 10%, 20%, with or without a passphrase |
 | `PHASE` | margins of 5°, 30°, 60°, 90° |
 
-What `hide` chose for the oath on six sounds (`sample_long` and the five made-up sounds of [the robustness tables](robustness.md#measured-other-sounds)), with the SNR of the change. Every saved file read back with strain 0.5 or less:
+What `hide` chose for the oath on six sounds (`sample_long` and the five made-up sounds of [the robustness tables](robustness.md#measured-other-sounds)), with the SNR of the change. Every saved file read back with strain below 0.5, and none needed a lower volume:
 
 | Algorithm | Bitrate | `sample_long` | speech | music | tone | quiet | white |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `phase` | 64 | 30° (18.8 dB) | 30° (24.3 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
 | `phase` | 128 | 5° (21.5 dB) | 30° (24.3 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
-| `phase` | 192, 320 | 5° (21.5 dB) | 5° (27.0 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
-| `spread_spectrum` | 96 to 320 | 5% (28.5 dB) | 5% (29.1 dB) | 5% (28.7 dB) | 2% (36.7 dB) | 5% (29.0 dB) | 10% (22.7 dB) |
-| `spread_spectrum` -p | 96 to 320 | 5% (26.2 dB) | 5% (26.4 dB) | 5% (26.4 dB) | 2% (34.4 dB) | 5% (26.4 dB) | 10% (20.4 dB) |
-| `echo` | 96 | 40% (10.5 dB) | 40% (11.1 dB) | 40% (10.8 dB) | refused | 40% (11.0 dB) | 30% (13.3 dB) |
-| `echo` | 128 to 320 | 30% (13.0 dB) | 40% (11.1 dB) | 30% (13.3 dB) | refused | 30% (13.4 dB) | 30% (13.3 dB) |
+| `phase` | 96, 192, 320 | 5° (21.5 dB) | 5° (27.0 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
+| `spread_spectrum` | 96 | 5% (28.5 dB) | 5% (29.1 dB) | 5% (28.7 dB) | 2% (36.7 dB) | 10% (22.9 dB) | 10% (22.7 dB) |
+| `spread_spectrum` | 128 to 320 | 5% (28.5 dB) | 5% (29.1 dB) | 5% (28.7 dB) | 2% (36.7 dB) | 5% (29.0 dB) | 10% (22.7 dB) |
+| `spread_spectrum` -p | 96 | 5% (26.2 dB) | 5% (26.4 dB) | 5% (26.4 dB) | 2% (34.4 dB) | 10% (20.4 dB) | 10% (20.4 dB) |
+| `spread_spectrum` -p | 128 to 320 | 5% (26.2 dB) | 5% (26.4 dB) | 5% (26.4 dB) | 2% (34.4 dB) | 5% (26.4 dB) | 10% (20.4 dB) |
+| `echo` | 96 | 40% (10.5 dB) | 50% (9.2 dB) | 40% (10.8 dB) | refused | 40% (11.0 dB) | 30% (13.3 dB) |
+| `echo` | 128 | 40% (10.5 dB) | 40% (11.1 dB) | 40% (10.8 dB) | refused | 30% (13.4 dB) | 30% (13.3 dB) |
+| `echo` | 192 | 30% (13.0 dB) | 40% (11.1 dB) | 40% (10.8 dB) | refused | 30% (13.4 dB) | 30% (13.3 dB) |
+| `echo` | 320 | 30% (13.0 dB) | 40% (11.1 dB) | 30% (13.3 dB) | refused | 30% (13.4 dB) | 30% (13.3 dB) |
 
-`PHASE` at 96 kbps chose what it chose at 192. `ECHO` was refused on the steady tone at every bitrate: an echo of one pitch is that pitch again, a little later, and the encoder keeps too little of the difference. `SPREAD_SPECTRUM` usually needs 5% for MP3 where 2% was enough for WAV, and `PHASE` at low bitrates sometimes 30°.
+`ECHO` often lands exactly at strain 0.5 one level down, so it steps up to 40% or 50% where a weaker echo would have been read too. `ECHO` was refused on the steady tone at every bitrate: an echo of one pitch is that pitch again, a little later, and the encoder keeps too little of the difference. `SPREAD_SPECTRUM` usually needs 5% for MP3 where 2% was enough for WAV, and `PHASE` at low bitrates sometimes 30°.
 
 A wider survival matrix from the experiments behind this page, with the weakest level of each algorithm that reads back as WAV (as `hide` chooses for WAV files), on up to 13 sounds: speech, music, pink and quiet noise, mono and stereo, at 44,100 and 48,000 Hz. Each cell is how many sounds read back exactly:
 
@@ -442,13 +450,28 @@ That is why the lowest bitrate is 64 kbps for `PHASE` and 96 for the others, and
 
 Every block starts at a fixed frame, so a shift of even 1 or 2 frames loses `SPREAD_SPECTRUM` and `PHASE`. An MP3 encoder adds silence at the start (its delay, 1,105 frames with LAME here) and pads the end. LAME writes both numbers into a tag in the first frame, and mpg123 removes exactly that much while decoding (gapless decoding), so the decoded sound has the same number of frames as the input and starts at the same frame. A test checks both, at 22,050 and 44,100 Hz, mono and stereo.
 
-**Only gapless-aware decoders keep that alignment.** A player or converter that ignores the LAME tag gives the sound back about 1,105 frames late, and every message is lost. Read the file with `audiosteg`, and share the MP3 file itself, not a copy that another program decoded and saved again.
+**Below about 56 kbps, that tag is missing.** The first frame of a low-bitrate file is too small for it, so libsndfile's LAME leaves it out, and the decoded sound comes back with the delay in front and padding behind: 1,105 frames late and thousands of frames longer. Every message is lost to that shift, not to the compression. It depends only on the sample rate, the channels, and the bitrate. The lowest bitrate that keeps the tag:
+
+| Sample rate | Mono | Stereo |
+| --- | --- | --- |
+| 8,000 Hz | 24 | 24 |
+| 11,025 and 12,000 Hz | 32 | 32 |
+| 16,000 Hz | 40 | 40 |
+| 22,050 Hz | 56 | 56 |
+| 24,000 Hz | 64 | 64 |
+| 32,000 Hz | 40 | 48 |
+| 44,100 Hz | 56 | 64 |
+| 48,000 Hz | 64 | 64 |
+
+`hide` never goes that low (64 kbps for `PHASE`, 96 for the others), and it checks the length of every decoded file anyway. The `mp3` attack refuses those bitrates with the lowest one that works, instead of reporting a lost message. A test checks every bitrate at every rate, mono and stereo: each one keeps the length and the first frame, or is refused.
+
+**Only gapless-aware decoders keep that alignment.** A player or converter that ignores the LAME tag gives the sound back about 1,105 frames late, and every message is lost. ffmpeg, the mpg123 program, and macOS (AudioToolbox) were checked on files made by `hide`: all three keep the alignment and read the messages. macOS adds about 1,152 frames of silence at the end, which do no harm. Share the MP3 file itself, not a copy that another program decoded and saved again.
 
 Three more facts from the experiments, each kept by a test:
 
 - libsndfile's MP3 writer garbles 16-bit stereo samples: the result was about half as loud, with an SNR of -1.3 dB. `audiosteg` always gives it floating point numbers (the sample divided by 2^(bits - 1)), which encode correctly at every sample width.
 - Decoding after a seek back to the start gave different samples at 22,050 Hz, so the file is decoded once, from the start.
-- Encoding the same sound twice gives the same bytes on one computer. Decoders on different processors may differ by 1 in a few samples, which is why a saved file needs room to spare (strain 0.5 or less) and not just an exact read.
+- Encoding the same sound twice gives the same bytes on one computer. Decoders differ, though never by more than 1 step: on a 192 kbps file of `sample_long`, ffmpeg gave about 1,000 samples that differed by 1 from audiosteg's decoder, the mpg123 program about 680, and macOS (AudioToolbox) 2.6% of all samples, about 1 in 40. That is why a saved file needs room to spare (strain below 0.5) and not just an exact read.
 
 ## Security
 
@@ -459,6 +482,6 @@ Three more facts from the experiments, each kept by a test:
 - A lost passphrase cannot be recovered.
 - Two messages that only a passphrase finds can live side by side in one file, each with its own passphrase: hide with `SPREAD_SPECTRUM` first and then with `LSB_KEYED`, which changes only lowest bits. Neither is detected without its passphrase.
 - Editing the audio, or saving it in a lossy format such as MP3, destroys a message of the `lsb` family. Messages of `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` may survive some of it, but nothing is promised. Saving as WAV, FLAC, or AIFF keeps every message exactly. [What can the map survive?](robustness.md) measures 20 kinds of damage on six sounds, MP3 among them.
-- An MP3 file made by `hide` was read back on this computer before it was saved. Another computer's decoder may differ by 1 in a few samples, and a decoder that ignores the gapless tag loses the message (see [MP3 output](#mp3-output)).
+- An MP3 file made by `hide` was read back on this computer before it was saved. Other decoders differ by 1 in some samples (up to about 1 in 40 with macOS), and a decoder that ignores the gapless tag loses the message (see [MP3 output](#mp3-output)).
 
 This is a learning project and has not been audited.

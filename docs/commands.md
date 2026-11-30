@@ -41,7 +41,7 @@ audiosteg hide sample_long -a phase -m "Hello" -o map.mp3 --bitrate 128
 | `-p`, `--passphrase` | Ask for a passphrase, twice, and encrypt the message. With `spread_spectrum`, the passphrase also decides the patterns. `lsb_keyed` always asks in a terminal. Anywhere else it needs `--passphrase_file`. |
 | `--passphrase_file FILE` | Read the passphrase from a file |
 | `-o`, `--output` | The new file. A name that ends in `.flac` gives a FLAC file, `.aif`, `.aiff`, or `.aifc` an AIFF file, and `.mp3` an MP3 file with `echo`, `spread_spectrum`, or `phase` (the `lsb` family is refused, see [MP3 output](#mp3-output)). Any other name gives a WAV file, except other lossy formats, which are refused. The default is the name of the input with `.stego` in front of its ending, in the current folder: `song.stego.flac` for a FLAC file, `song.stego.aif` for `song.aif`, `song.stego.wav` for a WAV file, and for an MP3 file `song.stego.mp3` with `echo`, `spread_spectrum`, or `phase`, else `song.stego.wav`. |
-| `--bitrate KBPS` | The constant bitrate of an MP3 output, such as `128` or `128kbps` (default: 192, or the highest below it at a low sample rate). At least 96, or 64 with `phase`. Refused for any other output |
+| `--bitrate KBPS` | The constant bitrate of an MP3 output, such as `128` or `128kbps` (default: 192, or the highest below it at a low sample rate). At least 96, or 64 with `phase`. Refused for any other output. With a quieter file, `hide` also says by how many dB the volume was lowered |
 | `--force` | Replace an existing output file |
 
 An option with a value can also be written as one word, such as `--message=-text`. Do not join short options: `-p` must stand alone.
@@ -56,7 +56,7 @@ If the output file exists, a terminal asks before replacing it; anywhere else, s
 
 ### MP3 output
 
-With `-o map.mp3`, `echo`, `spread_spectrum`, and `phase` save an MP3 file at a constant bitrate. Before anything is saved, `hide` encodes the MP3 in memory, decodes those bytes from the start, and reads the message back with the same algorithm and passphrase, starting from the weakest level (`echo` from 30%). The first level that reads back exactly, with room to spare, is saved. If a level reads back only with little room to spare, the strongest such one is saved with a warning that another decoder may fail. If none reads back, nothing is saved. `hide` then says the bitrate, the level, and the SNR of the change:
+With `-o map.mp3`, `echo`, `spread_spectrum`, and `phase` save an MP3 file at a constant bitrate. Before anything is saved, `hide` encodes the MP3 in memory, decodes those bytes from the start, and reads the message back with the same algorithm and passphrase, starting from the weakest level (`echo` from 30%). The first level that reads back exactly, with room to spare, is saved. If a level reads back only with little room to spare (strain of 0.5 or more), the strongest such one is saved with a warning that another decoder may fail. If none reads back, nothing is saved. `hide` then says the bitrate, the level, and the SNR of the change:
 
 ```
 Message hidden
@@ -513,6 +513,8 @@ The error types are `usage`, `cancelled`, `interrupted`, `input_ended`, `out_of_
 | 2 | Wrong usage |
 | 130 | Ctrl-C |
 
+A value that is malformed or outside its general range is wrong usage (2): `--bitrate fast`, `--bitrate 100` (no MP3 file has 100 kbps), or `mp3:128.5kbps`. A value that is valid in general but not for this file or algorithm is a failure (1): `--bitrate 64` with `spread_spectrum`, `--bitrate 192` at 22,050 Hz, or `mp3:32kbps`, where the encoder cannot keep the sound in place.
+
 If the output is closed (for example, by a pipe such as `| head`), the code is 1. A wrong command line is explained without repeating its words, because one of them may be a secret.
 
 ## Guided mode
@@ -559,7 +561,7 @@ The format of a file is told by its first bytes, not its name, so a FLAC file na
 - FLAC and AIFF keep every sample exactly, so every algorithm works on them and a message survives being saved and read again. A sound that the chosen format cannot hold, such as a 32-bit sound or one with 9 channels as FLAC, is refused before the program asks for the message. Use `.wav` or `.aiff`.
 - An AIFF file with two COMM chunks, or a sample rate that is not a usable number (below 1 Hz, 2³⁰ Hz or more, infinite), is refused rather than read with a guessed rate. A FLAC file that does not state its length (a streamed file) is refused too.
 - An MP3 file may start with a tag (ID3). A WAV or AIFF file behind such a tag is refused.
-- MP3 is lossy: it throws away details that ears do not notice. That wipes out a message of the `lsb` family, which lives in exactly such details, so it is never saved as MP3. Messages of `echo`, `spread_spectrum`, and `phase` live in the sound itself: `hide` saves them as MP3 only after reading them back from the MP3 bytes (see [MP3 output](#mp3-output)), and `attack --with mp3` measures how they survive. An MP3 file can be the cover: it is decoded to 16-bit samples, and the copy is a WAV file with the same sample rate and channels, or an MP3 file with `echo`, `spread_spectrum`, or `phase`. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
+- MP3 is lossy: it throws away details that ears do not notice. That wipes out a message of the `lsb` family, which lives in exactly such details, so it is never saved as MP3. Messages of `echo`, `spread_spectrum`, and `phase` live in the sound itself: `hide` saves them as MP3 only after reading them back from the MP3 bytes (see [MP3 output](#mp3-output)), and `attack --with mp3` measures how they survive. An MP3 file can be the cover: it is decoded to 16-bit samples, and the copy is a WAV file with the same sample rate and channels, or an MP3 file with `echo`, `spread_spectrum`, or `phase`. Decoders differ by at most 1 step, in some samples: on a 192 kbps file of `sample_long` (1.7 million samples), ffmpeg in about 1,000 samples, the mpg123 program in about 680, and macOS (AudioToolbox) in 2.6%, about 1 in 40. So two computers can make slightly different copies of the same MP3 file; messages in WAV copies still read back exactly. ffmpeg, the mpg123 program, and macOS keep the alignment of files that `hide` made and read their messages.
 - Floating point samples, μ-law, A-law, and other compressed kinds of WAV or AIFF are not supported.
 - The limit of 1 GiB holds for every file. A FLAC or MP3 file may hold at most 512 MiB of decoded sound, which is about 50 minutes of CD audio or 30 minutes of 48 kHz 24-bit stereo, and an AIFF file 1 GiB. The length is checked before anything is decoded, and again while an MP3 file is decoded, as MP3 files often only estimate it. A decoded file takes about as much memory as its decoded sound.
 - Only the sound is copied. Tags and other metadata, such as a title or cover art, are not copied to the new file.

@@ -258,7 +258,7 @@ The included tune is 378 KB as a WAV file and `map.flac` is 114 KB, with the sam
 
 ### 9. Soak the map into an MP3
 
-MP3 makes files small in another way: it throws away tiny details that ears don't notice. The `lsb` family hides the message in exactly those details, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
+MP3 makes files small in another way: it doesn't keep the samples at all. It splits the sound into bands of pitches, rounds each band as much as ears allow, and rebuilds every sample from those rounded bands. On the longer tune at 128 kbps, the rebuilt samples are a median of 84 steps off, so the lowest bit is right only half the time, which is pure chance. The `lsb` family writes in exactly those lowest bits, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
 
 ```bash
 audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.mp3
@@ -269,7 +269,7 @@ Error: A message hidden with an lsb algorithm cannot be saved as MP3. The lsb al
 Choose an output name that ends in .wav, .flac, or .aiff, or hide with phase, spread_spectrum, or echo, which can be saved as MP3.
 ```
 
-`phase`, `spread_spectrum`, and `echo` write in the sound itself, like ink that soaked into the parchment, so their map can survive. Before anything is saved, `hide` encodes the MP3 in memory, decodes those exact bytes, and reads the map back. If the weakest level doesn't survive, it tries a stronger one, and if none does, it saves nothing:
+`phase`, `spread_spectrum`, and `echo` write in the sound itself, like ink that soaked into the parchment, so their map can survive. `spread_spectrum` lets 1,024 samples vote on each bit, so the rounding mostly cancels out, and `phase` hides in strong pitches that MP3 keeps carefully. Before anything is saved, `hide` encodes the MP3 in memory, decodes those exact bytes, and reads the map back. If the weakest level doesn't survive, it tries a stronger one, and if none does, it saves nothing:
 
 ```bash
 audiosteg hide sample_long -a phase -m "Mischief managed." -o map.mp3
