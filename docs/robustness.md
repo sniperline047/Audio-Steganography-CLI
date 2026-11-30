@@ -33,7 +33,7 @@ Hidden bits changed: 52%
 | read without an error, but the text is different | The checks passed, yet the text changed. This would be the dangerous case, so it has its own name; no measurement below ever produced it |
 | not found | Nothing that looks like a message is left |
 | still found, but not checked | The message is encrypted and there is no passphrase, or it could not be read before the attack either |
-| unknown | `-a lsb_keyed`, or `-a spread_spectrum` where no message is detected, without a passphrase: only the passphrase could tell whether there is a message at all |
+| unknown: a message of lsb_keyed can only be found with its passphrase | `-a lsb_keyed`, or `-a spread_spectrum` where no message is detected, without a passphrase: only the passphrase could tell whether there is a message at all, so "Message before" says the same |
 
 A damaged or different message is never shown, because it could look right and be wrong.
 
@@ -189,4 +189,4 @@ There is no MP3 attack: `audiosteg` does not encode MP3 at all. Measuring how me
 
 ## Output for programs
 
-With `--json`, a copy gives `mode` (`file`), `input` and `output` (both absolute), `attacks`, `seed`, `algorithm` (or `null` if no message was found before), `encrypted` (`null` if only the passphrase could tell), `outcome` (`exact`, `damaged`, `wrong`, `not_found`, `unchecked`, `unknown`, or `null`), and `wrong_bits` (from 0 to 1, or `null`). A table gives `mode` (`table`), `cover`, `message_length`, `seed`, `columns` (a list of `algorithm`, `passphrase`, and `problem`, or `null`), `rows` (a list of `attack`, `problem`, and `results`: one item for each column, `null` or `outcome` and `wrong_bits`), and `left_out` (the lossless rows left out without the `formats` extra). No field ever holds the message.
+With `--json`, a copy gives `mode` (`file`), `input` and `output` (both absolute), `attacks`, `seed`, `algorithm` (or `null` if no message was found before), `encrypted` (`null` if only the passphrase could tell), `only_with_passphrase` (with `unknown`, the algorithm that cannot look without its passphrase, else `null`), `outcome` (`exact`, `damaged`, `wrong`, `not_found`, `unchecked`, `unknown`, or `null`), and `wrong_bits` (from 0 to 1, or `null`). A table gives `mode` (`table`), `cover`, `message_length`, `seed`, `columns` (a list of `algorithm`, `passphrase`, and `problem`, or `null`), `rows` (a list of `attack`, `problem`, and `results`: one item for each column, `null` or `outcome` and `wrong_bits`), and `left_out` (the lossless rows left out without the `formats` extra). No field ever holds the message.

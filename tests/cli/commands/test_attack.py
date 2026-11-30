@@ -66,6 +66,7 @@ def test_invert_keeps_an_lsb_message(run: Any, hidden: Path, tmp_path: Path) -> 
         "encrypted": False,
         "outcome": "exact",
         "wrong_bits": 0.0,
+        "only_with_passphrase": None,
     }
 
 
@@ -136,7 +137,11 @@ def test_a_keyed_message_is_checked_with_its_passphrase(
     )
     named = run("attack", "keyed.wav", "-a", "lsb_keyed", "--with", "cut_end:0.1s", "--force", "--json")
     fields = json.loads(named.output)
-    assert (fields["outcome"], fields["algorithm"], fields["encrypted"]) == ("unknown", "lsb_keyed", None)
+    assert (fields["outcome"], fields["algorithm"], fields["only_with_passphrase"]) == (
+        "unknown",
+        None,
+        "lsb_keyed",
+    )
     (tmp_path / "wrong.txt").write_text("wrong")
     refused = run("attack", "keyed.wav", "--with", "invert", "--passphrase_file", "wrong.txt", "--force")
     assert (refused.code, "No hidden message was found with this passphrase." in refused.errors) == (1, True)
@@ -391,14 +396,16 @@ def test_a_message_that_only_a_passphrase_finds_is_unknown_without_it(
     result = run("attack", path, "-a", key, "--with", "gain", "--json")
     fields = json.loads(result.output)
     assert (fields["algorithm"], fields["encrypted"], fields["outcome"], fields["wrong_bits"]) == (
-        key,
+        None,
         None,
         "unknown",
         None,
     )
+    assert fields["only_with_passphrase"] == key
     shown = run("attack", path, "-a", key, "--with", "gain", "--force")
-    assert f"Message before: {key}, which only its passphrase can find\n" in shown.output
-    assert "Message after: unknown: only its passphrase can find it\n" in shown.output
+    unknown = f"unknown: a message of {key} can only be found with its passphrase\n"
+    assert f"Message before: {unknown}" in shown.output and f"Message after: {unknown}" in shown.output
+    assert f"{key}, " not in shown.output
     assert "can only" not in shown.errors and "use reveal" not in shown.errors
     assert "cannot be checked without its passphrase" in shown.errors or "pip install" in shown.errors
 

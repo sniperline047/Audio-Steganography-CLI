@@ -77,6 +77,7 @@ class AttackResult:
         passphrase finds, and no passphrase), or None if there was no message before
     :param wrong_bits: The share of hidden bits that changed, or None where it cannot be measured
     :param keyed_hint: What to say about messages that only a passphrase finds, or None
+    :param only_with_passphrase: The algorithm that was named but cannot look without its passphrase, or None
     """
 
     input_file: str
@@ -88,6 +89,7 @@ class AttackResult:
     outcome: str | None
     wrong_bits: float | None
     keyed_hint: str | None = None
+    only_with_passphrase: str | None = None
 
 
 def check_numpy() -> None:
@@ -270,7 +272,7 @@ def attack_file(
             else CRYPTO_HINT.format(words=hidden.algorithm)
         )
         return AttackResult(
-            input_file, output_file, spells, args.seed, hidden.algorithm, None, UNKNOWN, None, hint
+            input_file, output_file, spells, args.seed, None, None, UNKNOWN, None, hint, hidden.algorithm
         )
     revealed = None if hidden is None else read_before(hidden, passphrase)
     if hidden is not None and revealed is not None:

@@ -21,7 +21,7 @@ AFTER = {
     WRONG: "read without an error, but the text is different, so it is not shown",
     NOT_FOUND: "not found",
     UNCHECKED: "still found, but not checked without the passphrase",
-    UNKNOWN: "unknown: only its passphrase can find it",
+    UNKNOWN: "unknown: a message of {} can only be found with its passphrase",
 }
 LEGEND = (
     "ok = read exactly, dmg = found but damaged, -- = not found, WRONG = read without an error but with "
@@ -194,6 +194,7 @@ def show_attack(view: View, result: AttackResult) -> None:
             "encrypted": result.encrypted,
             "outcome": result.outcome,
             "wrong_bits": result.wrong_bits,
+            "only_with_passphrase": result.only_with_passphrase,
         }
         view.show_json("attack", True, fields)
         return
@@ -202,8 +203,8 @@ def show_attack(view: View, result: AttackResult) -> None:
     if result.outcome is None:
         rows.append(("Message before", "none found"))
     elif result.outcome == UNKNOWN:
-        rows.append(("Message before", f"{result.algorithm}, which only its passphrase can find"))
-        rows.append(("Message after", AFTER[UNKNOWN]))
+        unknown = AFTER[UNKNOWN].format(result.only_with_passphrase)
+        rows += [("Message before", unknown), ("Message after", unknown)]
     else:
         protection = "encrypted" if result.encrypted else "not encrypted"
         rows.append(("Message before", f"{result.algorithm}, {protection}"))
