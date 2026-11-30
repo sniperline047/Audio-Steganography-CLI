@@ -177,15 +177,17 @@ jobs:
           "$plain/audiosteg" explain lsb | grep -F "Reading the same bits gives 'h' again."
           rm sample.stego.wav
           oath="I solemnly swear that I am up to no good."
-          "$signal/audiosteg" hide sample_long -m "$oath" -a echo
-          test "$("$signal/audiosteg" reveal sample_long.stego.wav)" = "$oath"
-          "$signal/audiosteg" verify sample_long.stego.wav -m "$oath"
-          "$signal/audiosteg" explain echo
-          for folder in "$plain" "$crypto"; do
-            if "$folder/audiosteg" reveal sample_long.stego.wav -a echo 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
-            grep -F 'pip install ".[signal]"' "$RUNNER_TEMP/missing.txt"
+          for algorithm in echo spread_spectrum phase; do
+            "$signal/audiosteg" hide sample_long -m "$oath" -a "$algorithm"
+            test "$("$signal/audiosteg" reveal sample_long.stego.wav)" = "$oath"
+            "$signal/audiosteg" verify sample_long.stego.wav -m "$oath"
+            "$signal/audiosteg" explain "$algorithm"
+            for folder in "$plain" "$crypto"; do
+              if "$folder/audiosteg" reveal sample_long.stego.wav -a "$algorithm" 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
+              grep -F 'pip install ".[signal]"' "$RUNNER_TEMP/missing.txt"
+            done
+            rm sample_long.stego.wav
           done
-          rm sample_long.stego.wav
           test "$(ls)" = key.txt
 
   badge:

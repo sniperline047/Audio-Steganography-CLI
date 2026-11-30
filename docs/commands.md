@@ -15,7 +15,7 @@ audiosteg --version
 
 Add `--help` to any command to see its options and examples. Help is always text, even with `--json`.
 
-The word `sample` as the input of `hide`, `inspect`, `compare`, or `explain --file` means the tune that is included in the package, and `sample_long` means a longer one, which is long enough for `echo`. To use a file named `sample`, write `./sample`, and the same for `sample_long`.
+The word `sample` as the input of `hide`, `inspect`, `compare`, or `explain --file` means the tune that is included in the package, and `sample_long` means a longer one, which is long enough for `echo`, `spread_spectrum`, and `phase`. To use a file named `sample`, write `./sample`, and the same for `sample_long`.
 
 ## hide
 
@@ -32,8 +32,8 @@ printf "Hello" | audiosteg hide song.wav
 | --- | --- |
 | `-m TEXT`, `--message TEXT` | The message. Other users of the computer and the shell history may see it. |
 | `--message_file FILE` | Read the message from a UTF-8 text file |
-| `-a`, `--algorithm` | `lsb` (default), `lsb_2`, `lsb_4`, `lsb_matching`, `lsb_parity`, `lsb_keyed`, or `echo`. See [Algorithms](file_format.md). |
-| `-p`, `--passphrase` | Ask for a passphrase, twice, and encrypt the message. `lsb_keyed` always asks in a terminal. Anywhere else it needs `--passphrase_file`. |
+| `-a`, `--algorithm` | `lsb` (default), `lsb_2`, `lsb_4`, `lsb_matching`, `lsb_parity`, `lsb_keyed`, `echo`, `spread_spectrum`, or `phase`. See [Algorithms](file_format.md). |
+| `-p`, `--passphrase` | Ask for a passphrase, twice, and encrypt the message. With `spread_spectrum`, the passphrase also decides the patterns. `lsb_keyed` always asks in a terminal. Anywhere else it needs `--passphrase_file`. |
 | `--passphrase_file FILE` | Read the passphrase from a file |
 | `-o`, `--output` | The new file. The default is the name of the input with `.stego.wav`, in the current folder. |
 | `--force` | Replace an existing output file |
@@ -45,6 +45,8 @@ Without `-m` and `--message_file`, the message is typed in a terminal, or read f
 If the output file exists, a terminal asks before replacing it; anywhere else, such as when stdin or stderr is not a terminal, `--force` is needed. The program refuses to write to the input file, the message or passphrase file, an included sample, or a symbolic link, even with `--force`. Only the audio is copied; tags and other metadata are not.
 
 `echo` needs the `signal` extra (`pip install ".[signal]"`). It holds very little, changes how the file sounds, and does not work with every sound: before anything is saved, `hide` reads the message back from its own result, and refuses the file if that fails. Then use another file or another algorithm. A sound that would become too loud is made quieter as a whole, and `hide` says by how much. `sample` is too short for it, so use `sample_long` to try it. With `echo`, a message of 5 bytes needs at least 9.5 seconds at 44,100 Hz, and an encrypted one about 23. See [echo](file_format.md#echo).
+
+`spread_spectrum` and `phase` need the `signal` extra too, and `hide` reads their messages back in the same way. `spread_spectrum` holds as much as `echo` and changes the sound much less, as a faint hiss. `phase` holds four times as much, and changes the sound about as much as `echo` by the numbers. With `-p`, `spread_spectrum` takes its patterns from the passphrase, so its message is not detected without it. A file that already holds a message of `echo` (for `spread_spectrum` and `phase`) or of `spread_spectrum` (for `phase`), which would be found before the new one, is refused. See [spread_spectrum](file_format.md#spread_spectrum) and [phase](file_format.md#phase).
 
 ## reveal
 
@@ -64,9 +66,9 @@ audiosteg reveal song.stego.wav --passphrase_file key.txt
 
 Only the message goes to stdout. Everything else, such as whether the message was encrypted, goes to stderr. If you expect an encrypted message and the program says that it was not encrypted, do not trust the message. With a passphrase option, a message that is not encrypted is refused.
 
-A message of `lsb_keyed` cannot be detected. If no other message is detected and there is a passphrase option, the passphrase is tried on `lsb_keyed`. With `-a lsb_keyed`, nothing else is tried, and a terminal asks for the passphrase. A wrong passphrase looks the same as a file without a message or an edited file, so the error is the same too.
+A message of `lsb_keyed`, or of `spread_spectrum` with a passphrase, cannot be detected. If no other message is detected and there is a passphrase option, the passphrase is tried on `lsb_keyed` and then on `spread_spectrum`. With `-a lsb_keyed`, nothing else is tried, and a terminal asks for the passphrase. With `-a spread_spectrum`, the same happens if no message without a passphrase is found. A wrong passphrase looks the same as a file without a message or an edited file, so the error is the same too.
 
-A message of `echo` is detected only where NumPy is installed, and only if no other algorithm finds one. Elsewhere, the program says that it could not look for one. Detecting it comes before a passphrase is tried on `lsb_keyed`, so a `lsb_keyed` message in a file with an older `echo` message needs `-a lsb_keyed`, which the error suggests.
+A message of `echo`, `spread_spectrum`, or `phase` is detected only where NumPy is installed, and only if no other algorithm finds one. Elsewhere, the program says that it could not look for one. Detecting it comes before a passphrase is tried on `lsb_keyed`, so a `lsb_keyed` message in a file with an older `echo` message needs `-a lsb_keyed`, which the error suggests.
 
 A message of `lsb_matching` is the same as one of `lsb` to a reader, so it is always reported as `lsb`, even with `-a lsb_matching`.
 
@@ -105,13 +107,15 @@ Room with lsb_matching: 23,586 bytes, or 23,546 encrypted
 Room with lsb_parity: 2,936 bytes, or 2,896 encrypted
 Room with lsb_keyed: 23,546 bytes, always encrypted
 Room with echo: none, the sound is too short
+Room with spread_spectrum: none, the sound is too short
+Room with phase: none, the sound is too short
 Hidden message: lsb, not encrypted, 5 bytes
 Only the header of the message was read, so damage further on is not detected. A message hidden with lsb_matching looks the same as one hidden with lsb.
 ```
 
-The room of `echo` is what may fit. The sound decides whether it really does, so it is no promise.
+The room of `echo`, `spread_spectrum`, and `phase` is what may fit. The sound decides whether it really does, so it is no promise.
 
-`none detected` does not mean that a file has no hidden message: messages of `lsb_keyed` and messages of other tools cannot be detected. A message of `lsb_matching` is shown as `lsb`. Without NumPy, messages of `echo` are not looked for, and the program says so if it finds no other message. A header that is damaged or of an unknown version is reported. Because only the header is read, damage in the message itself is found by `reveal`, not here. The exit code is 0 in all these cases.
+`none detected` does not mean that a file has no hidden message: messages of `lsb_keyed`, of `spread_spectrum` with a passphrase, and of other tools cannot be detected. A message of `lsb_matching` is shown as `lsb`. Without NumPy, messages of `echo`, `spread_spectrum`, and `phase` are not looked for, and the program says so if it finds no other message. A header that is damaged or of an unknown version is reported. Because only the header is read, damage in the message itself is found by `reveal`, not here. The exit code is 0 in all these cases.
 
 ## compare
 
@@ -208,7 +212,7 @@ Try it
 | Option | Meaning |
 | --- | --- |
 | `--letter CHARACTER` | The character to hide. The default is `h`. |
-| `--file FILE` | Take the samples from this file instead of an included tune. The default is `sample`, or `sample_long` for `echo`. |
+| `--file FILE` | Take the samples from this file instead of an included tune. The default is `sample`, or `sample_long` for `echo`, `spread_spectrum`, and `phase`. |
 | `--step` | Wait for Enter after each step. It needs a terminal. |
 
 `lsb_parity` shows the lowest bits of each group of 8 samples, their parity, and the sample that was chosen. `lsb_matching` shows how whole samples move by +1 or -1. Both choose at random, so the output differs from run to run. `lsb_keyed` shows scattered samples, counted from 0 across all channels. Their order comes from a fixed demo seed that is shown, never from a passphrase.
@@ -279,6 +283,135 @@ Try it
   audiosteg compare sample_long sample_long.stego.wav --details
 ```
 
+`spread_spectrum` adds a chip pattern to each block, the pattern as it is for 1 and upside down for 0, and shows how much each block matches its pattern before and after, from -1 to +1. The picture shows how much the block with the clearest result matches its pattern when the pattern is moved by up to 20 frames: only where it was added. This is the output of `audiosteg explain spread_spectrum`:
+
+```
+Spread spectrum (1 bit per 1,024 frames)
+Hides 1 bit in each block as faint noise.
+
+Step 1: turn the character into bits
+The character 'h' is 1 byte in UTF-8:
+  0x68 = 01101000
+
+Step 2: take real sound
+8 blocks of 1,024 frames of the longer included tune, from 0.00096 s on (frame 42).
+One block is 23.22 ms long and carries one bit.
+The hide command itself starts at the first frame, and adds a header and error correction to the message.
+
+Step 3: add a chip pattern to each block
+A chip pattern is a list of +1 and -1, one for each frame. It sounds like soft noise, and every block has its own.
+Block 1 starts with: + - - - - - - - + - + + + - - + ...
+The pattern as it is means 1. Turned upside down, every +1 becoming -1, it means 0.
+  1. hide 0: the pattern upside down
+  2. hide 1: the pattern as it is
+  3. hide 1: the pattern as it is
+  4. hide 0: the pattern upside down
+  5. hide 1: the pattern as it is
+  6. hide 0: the pattern upside down
+  7. hide 0: the pattern upside down
+  8. hide 0: the pattern upside down
+The pattern is 2% as loud as its block, and never smaller than 1 step of a sample.
+Without a passphrase, the patterns come from a public seed, so anyone with this tool can find them. With -p, they come from your passphrase and a random salt.
+The salt itself is hidden first, in the public patterns of the first 256 blocks. Someone who analyses the file can see that these blocks carry something. This tool does not report it, and nothing can be read without the passphrase. Comparing with the original file shows every change.
+
+Step 4: look for the patterns
+To find a pattern, multiply the block by it, frame by frame, and add everything up. This is called a correlation.
+Tiny example: +1 -1 +1 -1 against itself gives 1 + 1 + 1 + 1 = 4. Against -1 +1 -1 +1, its upside-down copy, it gives -4. Against noise it gives about 0.
+First every pitch of the block is made equally loud (its spectrum is flattened), so that the loud notes of the tune do not drown the faint pattern.
+How much block 6 matches its pattern, moved by -20 to 20 frames:
+  |                    |                    
+  |                    |:                   
+  |    .. :   . :     :||  .            .   
+  |:.:.||.|.|.|:|:.:|:||||:||:|:.::.:.|:|:::
+                       ^0
+It matches only where it was added: moved by a single frame, the pattern looks like noise.
+The sign of the match decides the bit, from -1 to +1: above 0 means 1.
+  1. before: -0.059   after: -0.087   read 0, right
+  2. before: -0.064   after:  0.024   read 1, right
+  3. before:  0.060   after:  0.167   read 1, right
+  4. before: -0.002   after: -0.162   read 0, right
+  5. before: -0.011   after:  0.136   read 1, right
+  6. before:  0.017   after: -0.182   read 0, right
+  7. before:  0.007   after: -0.115   read 0, right
+  8. before:  0.040   after: -0.093   read 0, right
+8 of 8 bits read right, which gives 'h'.
+Every bit was read right. In a whole message, error correction repairs some wrong bits.
+
+Strengths
+- The change is much quieter than an echo, and silence can carry it too.
+- With a passphrase, the pattern comes from it, so the tool cannot find the message without it.
+- Error correction repairs some bits that are read wrong.
+Weaknesses
+- It holds very little: a minute of CD audio holds about 140 bytes.
+- The change is a faint hiss, 14 to 34 dB below the sound, which may be heard in quiet parts.
+- Anyone who knows the public pattern can read a message that is not encrypted.
+Try it
+  audiosteg hide sample_long -m "Hello" -a spread_spectrum
+  audiosteg hide sample_long -m "Hello" -a spread_spectrum -p
+  audiosteg compare sample_long sample_long.stego.wav --details
+```
+
+`phase` explains what a phase is, turns the phases of 16 pitches of each block, and shows how far they point the way of 1 on average, before and after. This is the output of `audiosteg explain phase`:
+
+```
+Phase (1 bit per block of 256 frames)
+Hides 1 bit in each block in its phases. Audible.
+
+Step 1: turn the character into bits
+The character 'h' is 1 byte in UTF-8:
+  0x68 = 01101000
+
+Step 2: take real sound
+8 blocks of 256 frames of the longer included tune, from 0.00096 s on (frame 42).
+One block is 5.80 ms long and carries one bit.
+The hide command itself starts at the first frame, and adds a header and error correction to the message.
+
+Step 3: what a phase is
+A sound is a sum of waves of different pitches. Each wave has a size, how loud it is, and a phase: where in its swing it starts, like the hand of a clock.
+Tiny example, a wave of 4 frames: 0, 1, 0, -1 starts in the middle and goes up. A quarter turn later it is 1, 0, -1, 0: just as loud, but it starts at its top.
+
+Step 4: turn the phases of each block
+Each block uses 16 pitches, from 2,756 Hz to 5,340 Hz here.
+Each block gets some pitches turned a quarter turn forwards for 1, or backwards for 0.
+Half of the pitches turn the other way, by a fixed list. If every pitch pointed the same way, they would add up to a click at the start of each block.
+A phase turns only as far as needed, to at most 85° from where it should point. Every size stays the same.
+  1. hide 0: 10 of 16 phases turned, the most by 72°
+  2. hide 1: 8 of 16 phases turned, the most by 72°
+  3. hide 1: 9 of 16 phases turned, the most by 88°
+  4. hide 0: 9 of 16 phases turned, the most by 78°
+  5. hide 1: 6 of 16 phases turned, the most by 88°
+  6. hide 0: 8 of 16 phases turned, the most by 89°
+  7. hide 0: 10 of 16 phases turned, the most by 91°
+  8. hide 0: 9 of 16 phases turned, the most by 94°
+The change fades in and out over 32 frames at each end of a block, so the blocks join without clicks.
+
+Step 5: read the phases
+For each pitch: how far its phase points the way of 1, from -1 (backwards) to +1 (forwards). The average decides: above 0 means 1.
+The average of every block, before and after:
+  1. before:  0.028   after: -0.322   read 0, right
+  2. before:  0.126   after:  0.399   read 1, right
+  3. before:  0.055   after:  0.215   read 1, right
+  4. before:  0.095   after: -0.248   read 0, right
+  5. before:  0.101   after:  0.477   read 1, right
+  6. before: -0.159   after: -0.470   read 0, right
+  7. before:  0.116   after: -0.249   read 0, right
+  8. before:  0.140   after: -0.273   read 0, right
+8 of 8 bits read right, which gives 'h'.
+Every bit was read right. In a whole message, error correction repairs some wrong bits.
+
+Strengths
+- It holds four times as much as echo: a minute of CD audio holds about 620 bytes.
+- How loud each pitch is stays the same. Only where its waves start changes.
+- Error correction repairs some bits that are read wrong.
+Weaknesses
+- The change may be heard: measured as noise, it is only 7 to 14 dB below the included tune.
+- It does not work with silence, and badly with quiet 8-bit sound.
+- Anyone who knows where to look can read a message that is not encrypted.
+Try it
+  audiosteg hide sample_long -m "Hello" -a phase
+  audiosteg compare sample_long sample_long.stego.wav --details
+```
+
 ## algorithms
 
 Lists the names that `-a` accepts, each with the full name of the algorithm, such as `Enhanced LSB (2 bit)` for `lsb_2`, and one line about it.
@@ -298,12 +431,12 @@ The JSON document has `ok` and `command`, and:
 
 | Result | Other fields |
 | --- | --- |
-| `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo` does) |
+| `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo`, `spread_spectrum`, and `phase` do) |
 | `reveal` | `file`, `algorithm`, `encrypted`, `message` |
 | `verify` | `file`, `algorithm`, `encrypted`, `exact_match`, `percentage`, `expected_length`, `found_length` |
 | `inspect` | `file`, `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), and `at_most` (if it is `true`, the sound decides how much really fits)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
 | `compare` | `original`, `encoded`, `first_frame`, `frames`, `total_frames`, `identical`, `quality`, the numbers below, `difference` (`file`, which is absolute, `gain`, and `capped`, or `null`) |
-| `explain` | Without a name, like `algorithms`. With one, `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like`, `frames_per_bit`, `letter`, `utf_8`, `file`, `first_frame`, `silent`, `how`, `demo_seed`, `samples`, `groups`, `read_back`, `largest_possible_change`, `strengths`, `weaknesses`. For `echo` also `delays`, `level`, `gain`, `blocks` |
+| `explain` | Without a name, like `algorithms`. With one, `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like`, `frames_per_bit`, `letter`, `utf_8`, `file`, `first_frame`, `silent`, `how`, `demo_seed`, `samples`, `groups`, `read_back`, `largest_possible_change`, `strengths`, `weaknesses`. For `echo` also `delays`, `level`, `gain`, `blocks`. For `spread_spectrum` also `level`, `gain`, `blocks`, `chips`, `matches`. For `phase` also `level`, `gain`, `blocks`, `bins` |
 | `algorithms` | `algorithms`: a list of `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like` (the algorithm that its messages are reported as, or `null`), and `frames_per_bit` (`null` unless whole blocks of sound carry the bits) |
 | `--version` | `version` (`command` is `null`) |
 | Error | `error`: `type`, `message`, `hint` (or `null`), `exit_code` |
@@ -313,6 +446,8 @@ The numbers of `compare` are `snr_db` and `snr_note`, `psnr_db` and `psnr_note`,
 `bits_per_byte` is the number of bits in each group of `samples_per_group` samples. In `explain`, every item of `samples` has `hidden_bits` (of its whole group), `low_byte_before`, `low_byte_after`, `value_before`, `value_after`, `change`, `position` (counted from 0 across all channels), and `group` (from 1). `groups` is empty unless the groups carry a parity (`lsb_parity`). Every item has `group`, `hidden_bits`, `lowest_bits_before`, `lowest_bits_after`, and `changed_sample` (its first changed sample, counted from 1 in the group, or `null`). `demo_seed` is `null` for algorithms without a passphrase. `first_frame` is the earliest frame used.
 
 With `echo`, `samples_per_group` counts the samples of one channel, `samples` and `groups` are empty, and `demo_seed` and `largest_possible_change` are `null`. `read_back` is `null` if the bits that are read are no character. `delays` are the delays for 0 and 1 in frames, `level` is how strong the echo is, and `gain` is below 1 if everything was made quieter. Every item of `blocks` has `block` (from 1), `hidden_bit`, `delay`, `peaks_before` and `peaks_after` (the cepstrum at both delays), and `read_bit`.
+
+With `spread_spectrum` and `phase`, the same fields are empty or `null`. `level` is the strength (`spread_spectrum`) or the margin in degrees (`phase`). Every item of `blocks` has `block`, `hidden_bit`, `score_before` and `score_after` (from -1 to +1, above 0 means 1), and `read_bit`, and with `phase` also `turned` (how many phases turned) and `largest_turn` (in degrees). `chips` are the first 16 chips of the pattern of block 1, `matches` how much the clearest block matches its pattern when it is moved by -20 to 20 frames, and `bins` the first and last frequency that `phase` uses.
 
 `ok` says whether the command finished. If `verify` finds a difference, `ok` is `true`, `exact_match` is `false`, and the exit code is 1. Paths in these fields are as given, except `output` and the file of `difference`, which are absolute, and the inputs `sample` and `sample_long`, which are shown as the paths of the included files. Only `reveal` shows a message. A passphrase is never shown.
 
@@ -338,9 +473,9 @@ If the output is closed (for example, by a pipe such as `| head`), the code is 1
 - Ctrl-C leaves with code 130. Ctrl-D at the main menu leaves like Exit. Ctrl-D at any other question leaves with code 1; at a text question, only if nothing is typed yet.
 - An empty message and replacing a file must be confirmed: type `y` and Enter.
 - A message that does not fit is refused at once, and only algorithms that can hold it are offered.
-- `lsb_keyed` always asks for a passphrase. If no message is detected in a file, Reveal and Verify offer another file or `lsb_keyed`. After a passphrase that finds nothing, try another or go back.
-- If a passphrase does not open an `echo` message, try another or look for a `lsb_keyed` message in the same file.
-- `echo` is offered if the file is long enough. If not, the program says that the sound is too short. Without NumPy, its hint in the menus starts with `Needs NumPy.`, and choosing it says how to install it.
+- `lsb_keyed` always asks for a passphrase. If no message is detected in a file, Reveal and Verify offer another file, `lsb_keyed`, or `spread_spectrum` with a passphrase. After a passphrase that finds nothing, try another or go back.
+- If a passphrase does not open an `echo` or `phase` message, try another or look for a `lsb_keyed` or `spread_spectrum` message in the same file.
+- `echo`, `spread_spectrum`, and `phase` are offered if the file is long enough. If not, the program says that the sound is too short. Without NumPy, its hint in the menus starts with `Needs NumPy.`, and choosing it says how to install it.
 - Compare asks whether to show three lines, everything, or what you choose. It then offers to play the sounds, if the system has a player.
 - After each action, it shows the command that does the same. The message and the passphrase are never part of it. A command is not shown if a file name or another answer has characters that a shell could change.
 

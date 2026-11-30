@@ -5,7 +5,9 @@ import sys
 from collections.abc import Callable
 
 from audiosteg.algorithms.echo import EchoHiding
+from audiosteg.algorithms.phase import PhaseCoding
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.algorithms.spread_spectrum import SpreadSpectrum
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, SAMPLE_WORD, find_input
 from audiosteg.cli.errors import UsageError
 from audiosteg.cli.options import algorithm_key, file_path
@@ -67,6 +69,21 @@ def explain_hiding(view: View, key: str, letter: str, path: str, pause: Callable
 
         walkthrough = walk_through_echo(path, letter, algorithm)
         show_echo_walkthrough(view, key, path, walkthrough, algorithm, pause)
+    elif isinstance(algorithm, SpreadSpectrum):
+        from audiosteg.analysis.signal_walkthrough import walk_through_spread
+        from audiosteg.cli.signal_view import show_signal_walkthrough
+
+        show_signal_walkthrough(
+            view, key, path, walk_through_spread(path, letter, algorithm), algorithm, pause
+        )
+    else:
+        assert isinstance(algorithm, PhaseCoding)
+        from audiosteg.analysis.signal_walkthrough import walk_through_phase
+        from audiosteg.cli.signal_view import show_signal_walkthrough
+
+        show_signal_walkthrough(
+            view, key, path, walk_through_phase(path, letter, algorithm), algorithm, pause
+        )
 
 
 def explain(

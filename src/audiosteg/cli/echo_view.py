@@ -5,6 +5,7 @@ from typing import Any
 
 from audiosteg.algorithms.echo import EchoHiding
 from audiosteg.analysis.echo_walkthrough import PICTURE_DELAYS, EchoBlock, EchoWalkthrough
+from audiosteg.analysis.signal_walkthrough import SignalWalkthrough
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD
 from audiosteg.cli.explain_view import (
     show_character,
@@ -16,6 +17,7 @@ from audiosteg.cli.explain_view import (
 )
 from audiosteg.cli.views import View, clean_for_json, count_word, describe, format_gain, format_time
 from audiosteg.cli.waveform_view import blocks_for, draw_waveform
+from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 PICTURE_SCALE = 1000
 FROM_THE_START = (
@@ -38,7 +40,9 @@ def milliseconds(frames: int, frame_rate: int) -> str:
     return f"{1000 * frames / frame_rate:.2f} ms"
 
 
-def show_place(view: View, path: str, walkthrough: EchoWalkthrough, algorithm: EchoHiding) -> None:
+def show_place(
+    view: View, path: str, walkthrough: EchoWalkthrough | SignalWalkthrough, algorithm: SignalAlgorithm
+) -> None:
     """Show which blocks are used."""
     rate = walkthrough.format.frame_rate
     start = format_time(walkthrough.first_frame, rate)

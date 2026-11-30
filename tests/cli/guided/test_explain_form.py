@@ -9,6 +9,7 @@ from conftest import ALL, marked
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.core.algorithm import Algorithm
+from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 EXPLAIN = ("What would you like to do?", DOWN * 5 + ENTER)
@@ -18,7 +19,11 @@ SAME = "The same as a command: "
 
 
 CHOICES = [
-    pytest.param(number, *marked(key).values, marks=marked(key).marks if key == "echo" else ())
+    pytest.param(
+        number,
+        *marked(key).values,
+        marks=marked(key).marks if isinstance(ALGORITHMS[key], SignalAlgorithm) else (),
+    )
     for number, key in enumerate(ALGORITHMS)
 ]
 
