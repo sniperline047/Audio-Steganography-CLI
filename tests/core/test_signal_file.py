@@ -193,7 +193,7 @@ def test_the_weakest_comfortable_level_is_used_and_the_last_only_if_it_must(
 
     answers = iter(strains)
     monkeypatch.setattr(signal_file, "embed_bits", embed_bits)
-    monkeypatch.setattr(signal_file, "read_back", lambda audio, container, algorithm: next(answers))
+    monkeypatch.setattr(signal_file, "read_back", lambda audio, container, algorithm, prefix: next(answers))
     audio = AudioData(1, 2, 8000, bytearray(2000))
     if used is None:
         with pytest.raises(UnsuitableAudioError):

@@ -121,3 +121,19 @@ def test_the_prefix_must_have_its_size(source: Path) -> None:
     audio = read_audio(str(source))
     with pytest.raises(ValueError, match="32 bytes, not 0"):
         embed_container(audio, b"", replace(SPREAD_SPECTRUM, public_blocks=256))
+
+
+def test_a_salt_that_is_harder_to_read_than_the_rest_decides_the_strength(
+    make_wav: Callable[..., Path],
+) -> None:
+    import numpy as np
+
+    chooser = np.random.default_rng(3)
+    hard = chooser.normal(0, 4000, 256 * BLOCK)
+    time = np.arange(800 * BLOCK) / 44100
+    easy = sum(3000 * np.sin(2 * np.pi * pitch * time) for pitch in (220, 277.18, 329.63))
+    frames = np.rint(np.concatenate([hard, easy])).astype("<i2").tobytes()
+    source = make_wav("hard_start.wav", frames, sample_width=2, frame_rate=44100)
+    output = source.with_name("hidden.wav")
+    encode(str(source), str(output), "secret", SPREAD_SPECTRUM, passphrase="sesame")
+    assert decode(str(output), SPREAD_SPECTRUM, passphrase="sesame") == "secret"
