@@ -158,3 +158,18 @@ def test_a_read_only_file_is_not_replaced(tmp_path: Path, source: Path) -> None:
             check_output_path(str(source), str(existing), overwrite=True)
     finally:
         existing.chmod(0o644)
+
+
+@pytest.mark.parametrize("name", ["song.flac ", "song.wav\t", "song "])
+def test_a_name_that_ends_with_a_space_is_refused_everywhere_first(tmp_path: Path, name: str) -> None:
+    with pytest.raises(UnsafeOutputError, match="^The output name ends with a space, which is easy to miss"):
+        normalize_output_path(str(tmp_path / name))
+
+
+def test_a_folder_that_ends_with_a_space_is_left_to_the_other_checks(tmp_path: Path) -> None:
+    path = str(tmp_path / "folder " / "song.wav")
+    if os.name == "nt":
+        with pytest.raises(UnsafeOutputError, match="not allowed on Windows"):
+            normalize_output_path(path)
+    else:
+        assert normalize_output_path(path).endswith(os.path.join("folder ", "song.wav"))
