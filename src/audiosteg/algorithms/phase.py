@@ -95,7 +95,7 @@ class PhaseCoding(SignalAlgorithm):
 
 
 PHASE = PhaseCoding(
-    name="Phase (1 bit per block of 256 frames)",
+    name="Phase (1 bit per 256 frames)",
     block_frames=BLOCK_FRAMES,
     history_frames=0,
     tail_frames=0,
@@ -111,6 +111,6 @@ PHASE = PhaseCoding(
         "It does not work with silence, and badly with quiet 8-bit sound.",
         "Anyone who knows where to look can read a message that is not encrypted.",
     ),
-    how="Each block gets some pitches turned a quarter turn forwards for 1, or backwards for 0.",
+    how="Each block gets some phases pointed a quarter turn forwards for 1, or backwards for 0.",
     earlier=(LSB, LSB_2, LSB_4, LSB_PARITY, ECHO, SPREAD_SPECTRUM),
 )

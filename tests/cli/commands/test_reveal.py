@@ -451,7 +451,7 @@ def test_a_keyed_spread_message_is_not_hidden_behind_an_old_phase_one(
         "hide", "p.wav", "-a", "spread_spectrum", "--passphrase_file", "pw.txt", "-m", "NEW", "-o", "p_ss.wav"
     )
     assert refused.code != 0
-    assert "already holds a message hidden with Phase (1 bit per block of 256 frames)" in refused.errors
+    assert "already holds a message hidden with Phase (1 bit per 256 frames)" in refused.errors
     assert "Start from a file that never held a message" in refused.errors
     assert not (tmp_path / "p_ss.wav").exists()
 

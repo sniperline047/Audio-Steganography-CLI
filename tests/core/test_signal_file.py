@@ -433,5 +433,5 @@ def test_an_older_message_that_is_damaged_also_counts(monkeypatch: pytest.Monkey
     assert signal_file.find_old_message(audio, (LSB, ECHO)) == ECHO.name
     with pytest.raises(UnsuitableAudioError, match="Start from a file that never held a message") as caught:
         signal_file.refuse_old_message(audio, SPREAD_SPECTRUM.earlier)
-    assert "Echo (1 bit per block of 1,024 frames)" in str(caught.value)
+    assert "Echo (1 bit per 1,024 frames)" in str(caught.value)
     assert signal_file.find_old_message(audio, (LSB, LSB_2)) is None

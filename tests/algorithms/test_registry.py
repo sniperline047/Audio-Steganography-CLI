@@ -51,9 +51,9 @@ def test_the_names_shown_to_people_do_not_change() -> None:
         "LSB matching (1 bit per sample)",
         "LSB parity (1 bit per 8 samples)",
         "LSB keyed (1 bit per sample, scattered)",
-        "Echo (1 bit per block of 1,024 frames)",
+        "Echo (1 bit per 1,024 frames)",
         "Spread spectrum (1 bit per 1,024 frames)",
-        "Phase (1 bit per block of 256 frames)",
+        "Phase (1 bit per 256 frames)",
     ]
 
 

@@ -8,6 +8,7 @@ import pytest
 from conftest import noise_for
 
 from audiosteg import encode
+from audiosteg.algorithms.detection import passphrase_only_here
 from audiosteg.algorithms.echo import ECHO
 from audiosteg.algorithms.lsb import LSB, LSB_2
 from audiosteg.algorithms.lsb_keyed import LSB_KEYED
@@ -82,7 +83,7 @@ def test_a_back_out_of_the_question_leads_to_a_detected_file(
     result = guide(
         REVEAL,
         file("silent.wav"),
-        (UNDETECTED, DOWN * 4 + ENTER),
+        (UNDETECTED, DOWN * (2 + len(passphrase_only_here())) + ENTER),
         file("silent.wav"),
         (UNDETECTED, ESCAPE),
         file("plain.wav"),

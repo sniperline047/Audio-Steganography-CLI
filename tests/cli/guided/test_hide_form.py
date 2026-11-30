@@ -629,7 +629,7 @@ def test_an_echo_without_numpy_is_explained(
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x"), ECHO_NUMBER, FIRST_ALGORITHM, (OUTPUT, ENTER))
     assert 'To install it, run: pip install ".[signal]"' in result.text
-    assert "echo: Echo (1 bit per block of 1,024 frames)" in result.text
+    assert "echo: Echo (1 bit per 1,024 frames)" in result.text
     assert decode(str(tmp_path / "input.stego.wav")) == "x"
 
 
@@ -640,3 +640,18 @@ def test_a_keyed_algorithm_is_offered_only_for_a_message_that_fits_encrypted(
     make_wav(frames=bytes(800))
     result = guide(START, OWN_FILE, INPUT, message("x" * length), ("Which algorithm?", CTRL_C), leave=False)
     assert ("lsb_keyed" in result.text) is offered
+
+
+def test_the_passphrase_choice_says_what_it_does_for_spread_spectrum() -> None:
+    import io
+
+    from audiosteg.cli.guided.prompter import Prompter
+    from audiosteg.cli.views import View
+
+    form = hide_form.HideForm(Prompter(View(io.StringIO(), io.StringIO(), plain=True)))
+    form.algorithm = "spread_spectrum"
+    assert form.passphrase_hint() == "With spread_spectrum, only the passphrase can find the message."
+    assert len(f"  Description: {form.passphrase_hint()}") <= 80
+    for key in ("echo", "lsb", "lsb_keyed"):
+        form.algorithm = key
+        assert form.passphrase_hint() is None
