@@ -1,0 +1,143 @@
+"""Save a sound as an MP3 file at a constant bitrate, and read those bytes back as a reader would."""
+
+from __future__ import annotations
+
+import io
+
+from audiosteg.core.audio_format import MP3, MP3_RATES
+from audiosteg.core.wav_io import MAX_DECODED_SIZE, AudioData
+from audiosteg.errors import UnsupportedFormatError
+
+DEFAULT_BITRATE = 192
+LOWEST_BITRATE = 96
+BLOCK_FRAMES = 1 << 16
+FULL_SCALE = 2.0**31
+MPEG1_LEVELS = {
+    320: 0.05,
+    256: 0.2,
+    224: 0.33,
+    192: 0.45,
+    160: 0.55,
+    128: 0.65,
+    112: 0.72,
+    96: 0.78,
+    80: 0.83,
+    64: 0.88,
+    56: 0.91,
+    48: 0.94,
+    40: 0.97,
+    32: 0.99,
+}
+MPEG2_LEVELS = {
+    160: 0.02,
+    144: 0.1,
+    128: 0.2,
+    112: 0.31,
+    96: 0.42,
+    80: 0.52,
+    64: 0.62,
+    56: 0.68,
+    48: 0.73,
+    40: 0.78,
+    32: 0.84,
+    24: 0.9,
+    16: 0.94,
+    8: 0.98,
+}
+MPEG25_LEVELS = {64: 0.03, 56: 0.13, 48: 0.27, 40: 0.41, 32: 0.56, 24: 0.7, 16: 0.84, 8: 0.96}
+
+
+def compression_levels(frame_rate: int) -> dict[int, float]:
+    """
+    Return the bitrates of MP3 files at a sample rate, each with the compression level that gives it.
+
+    libsndfile turns a compression level into a constant bitrate. These levels sit in the middle of the
+    range of levels that give each bitrate, as measured with libsndfile 1.2.2.
+    """
+    if frame_rate >= 32_000:
+        return MPEG1_LEVELS
+    if frame_rate >= 16_000:
+        return MPEG2_LEVELS
+    return MPEG25_LEVELS
+
+
+def allowed_bitrates(frame_rate: int, lowest: int = 0) -> list[int]:
+    """Return the bitrates of MP3 files at a sample rate, from the lowest that is allowed, rising."""
+    return sorted(kbps for kbps in compression_levels(frame_rate) if kbps >= lowest)
+
+
+def default_bitrate(frame_rate: int) -> int:
+    """Return the usual bitrate, or the highest one if a sample rate cannot have it."""
+    return max(kbps for kbps in compression_levels(frame_rate) if kbps <= DEFAULT_BITRATE)
+
+
+def list_numbers(numbers: list[int]) -> str:
+    """Return numbers in words, such as 96, 112, and 128."""
+    words = [f"{number:,}" for number in numbers]
+    if len(words) < 3:
+        return " and ".join(words)
+    return f"{', '.join(words[:-1])}, and {words[-1]}"
+
+
+def check_bitrate(kbps: int, frame_rate: int, lowest: int = 0, who: str = "MP3 files") -> None:
+    """
+    Refuse a bitrate that an MP3 file at this sample rate cannot have, or that is lower than allowed.
+
+    :param who: What is saved, for the message, such as "phase"
+    """
+    if frame_rate not in MP3_RATES:
+        raise UnsupportedFormatError(f"MP3 files cannot have a sample rate of {frame_rate:,} Hz.")
+    usable = allowed_bitrates(frame_rate, lowest)
+    if not usable:
+        raise UnsupportedFormatError(
+            f"At {frame_rate:,} Hz, MP3 files have at most {max(compression_levels(frame_rate))} kbps, "
+            f"and {who} needs at least {lowest} kbps."
+        )
+    if kbps not in usable:
+        raise UnsupportedFormatError(
+            f"At {frame_rate:,} Hz, {who} can be saved at {list_numbers(usable)} kbps, not {kbps:,}."
+        )
+
+
+def encode(audio: AudioData, kbps: int) -> bytes:
+    """
+    Return the bytes of an MP3 file of a sound, at a constant bitrate.
+
+    The samples are given as floating point numbers, because libsndfile turns 16-bit stereo samples into
+    a garbled MP3 file.
+    """
+    from audiosteg.core.other_formats import from_wav_bytes, load_soundfile
+
+    soundfile = load_soundfile(MP3.name)
+    check_bitrate(kbps, audio.frame_rate)
+    frame_size = audio.channels * audio.sample_width
+    block = BLOCK_FRAMES * frame_size
+    buffer = io.BytesIO()
+    try:
+        with (
+            soundfile.SoundFile(
+                buffer,
+                "w",
+                audio.frame_rate,
+                audio.channels,
+                "MPEG_LAYER_III",
+                format="MP3",
+                compression_level=compression_levels(audio.frame_rate)[kbps],
+                bitrate_mode="CONSTANT",
+            ) as target,
+            memoryview(audio.frames) as view,
+        ):
+            for start in range(0, len(audio.frames) // frame_size * frame_size, block):
+                values = from_wav_bytes(view[start : start + block], audio.sample_width)
+                target.write(values.reshape(-1, audio.channels) / FULL_SCALE)
+    except soundfile.LibsndfileError as error:
+        raise UnsupportedFormatError(f"The MP3 file could not be written: {error.error_string}") from error
+    return buffer.getvalue()
+
+
+def decode(data: bytes) -> AudioData:
+    """Read the bytes of an MP3 file from start to end, as the commands read a saved one."""
+    from audiosteg.core.other_formats import decode as decode_sound
+
+    info, frames = decode_sound(io.BytesIO(data), MP3, MAX_DECODED_SIZE)
+    return AudioData(info.channels, info.sample_width, info.frame_rate, frames)

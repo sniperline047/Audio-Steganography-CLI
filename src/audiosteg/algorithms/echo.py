@@ -96,4 +96,5 @@ ECHO = EchoHiding(
     ),
     how="Each block gets a quiet echo of itself. A short delay means 0, and a longer one means 1.",
     earlier=(LSB, LSB_2, LSB_4, LSB_PARITY),
+    mp3_levels=(0.3, 0.4, 0.5),
 )

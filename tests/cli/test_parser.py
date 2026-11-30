@@ -171,10 +171,10 @@ def test_the_examples_in_the_help_work(
     for line in lines[1].splitlines():
         for name in ("song.wav", "old.wav"):
             make_wav(name=name, frames=bytes(4000))
-        for name in ("song.flac", "song.mp3"):
+        for name in ("song.flac", "song.mp3", "map.mp3"):
             if name in line and not has_soundfile():
                 break
-            if name in line:
+            if name in line and name.startswith("song"):
                 make_sound(name, frames=bytes(8000), sample_width=2)
         else:
             run_example(run, line, tmp_path, command)

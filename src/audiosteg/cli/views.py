@@ -27,6 +27,14 @@ DUMB_TERMINALS = ("dumb", "unknown")
 NOT_ENCRYPTED = "This message was not encrypted, so anyone could have written it."
 ENCRYPTED = "This message was encrypted."
 MADE_QUIETER = "The result would have been too loud, so the whole file was made quieter ({} of its level)."
+LITTLE_ROOM = (
+    "The message was read back from the MP3 file, but only with little room to spare. Another MP3 "
+    "decoder may fail to read it. A higher bitrate, or a WAV, FLAC, or AIFF file, is safer."
+)
+GAPLESS = (
+    "Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about "
+    "1,105 samples and loses the message."
+)
 COLUMN_GAP = 2
 PANEL_FRAME = 6
 FEWEST_DIGITS, MOST_DIGITS = 3, 9
@@ -52,6 +60,34 @@ def can_draw(stream: TextIO, plain: bool) -> bool:
 def clean_for_json(text: str) -> str:
     """Replace lone surrogates, which are not valid in JSON text."""
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def mp3_fields(result: HideResult) -> dict[str, Any] | None:
+    """Return how a message was saved in an MP3 file, for JSON, or None for a lossless file."""
+    if result.mp3 is None:
+        return None
+    return {
+        "bitrate_kbps": result.mp3.bitrate,
+        "level": result.mp3.level,
+        "strain": result.mp3.strain,
+        "comfortable": result.mp3.comfortable,
+        "snr_db": result.mp3.snr,
+    }
+
+
+def mp3_rows(result: HideResult) -> Rows:
+    """Return the lines that say how a message was saved in an MP3 file, or none for a lossless file."""
+    if result.mp3 is None:
+        return []
+    algorithm = ALGORITHMS[result.algorithm]
+    level = result.mp3.level
+    strength = algorithm.describe_level(level) if isinstance(algorithm, SignalAlgorithm) else f"{level:g}"
+    snr = "nothing changed" if result.mp3.snr is None else f"{result.mp3.snr:.1f} dB"
+    return [
+        ("MP3", f"{result.mp3.bitrate} kbps, read back before saving"),
+        ("Level", f"{strength}, the weakest that survived" if result.mp3.comfortable else strength),
+        ("SNR", f"{snr} (the change for the message)"),
+    ]
 
 
 def protection(encrypted: bool) -> str:
@@ -220,6 +256,7 @@ class View:
                 "algorithm": result.algorithm,
                 "encrypted": result.encrypted,
                 "gain": result.gain,
+                "mp3": mp3_fields(result),
             }
             self.show_json("hide", True, fields)
             return
@@ -228,6 +265,7 @@ class View:
         rows = [
             ("Algorithm", result.algorithm),
             ("Encrypted", "yes" if result.encrypted else "no, anyone can read the message"),
+            *mp3_rows(result),
         ]
         fits = not self.out.drawn or self.out.fits_in_panel([output, *rows], path)
         self.out.panel("Message hidden", [output, *rows] if fits else rows, "green")
@@ -236,6 +274,10 @@ class View:
             self.out.line(path)
         if result.gain < 1:
             self.note(MADE_QUIETER.format(format_gain(result.gain)))
+        if result.mp3 is not None:
+            self.note(
+                GAPLESS if result.mp3.comfortable else LITTLE_ROOM, "" if result.mp3.comfortable else "yellow"
+            )
 
     def show_reveal(self, result: RevealResult) -> None:
         """Write the message to stdout and everything else to stderr, the protection line last."""

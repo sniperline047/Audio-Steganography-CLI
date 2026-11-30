@@ -160,12 +160,12 @@ def test_an_mp3_output_is_refused_with_a_reason(name: str) -> None:
     with pytest.raises(UnsupportedFormatError) as caught:
         output_format(name)
     assert str(caught.value) == (
-        "A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny "
-        "details that ears do not notice, and that can damage or wipe out the message."
+        "A message hidden with an lsb algorithm cannot be saved as MP3. The lsb algorithms hide bits in the "
+        "tiniest details of the samples, and MP3 makes files small by throwing away exactly those details."
     )
     assert caught.value.__notes__ == [
-        "Choose an output name that ends in .wav, .flac, or .aiff. "
-        "They keep every sample, and the message, exactly."
+        "Choose an output name that ends in .wav, .flac, or .aiff, or hide with phase, spread_spectrum, "
+        "or echo, which can be saved as MP3."
     ]
 
 
@@ -352,3 +352,66 @@ def test_every_byte_of_the_tag_size_counts() -> None:
         unsafe = bytearray(b"ID3\x04\x00\x00\x00\x00\x00\x00")
         unsafe[position] = 0x80
         assert id3_size(bytes(unsafe)) == 0
+
+
+@pytest.mark.parametrize("name", ["map.mp3", "MAP.MP3"])
+def test_an_mp3_output_is_allowed_when_the_message_survives_it(name: str) -> None:
+    assert output_format(name, mp3=True) == MP3
+    with pytest.raises(UnsupportedFormatError):
+        output_format(name)
+
+
+def test_mp3_is_never_allowed_for_other_lossy_formats() -> None:
+    with pytest.raises(UnsupportedFormatError, match="cannot be saved as .ogg"):
+        output_format("map.ogg", mp3=True)
+    assert output_format("map.flac", mp3=True) == FLAC
+
+
+@pytest.mark.needs_formats
+def test_an_mp3_refusal_of_another_sound_says_where_mp3_works() -> None:
+    with pytest.raises(UnsupportedFormatError) as caught:
+        output_format("difference.mp3", holds_message=False)
+    assert str(caught.value).startswith("This file cannot be saved as MP3.")
+    assert caught.value.__notes__ == [
+        "Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample exactly. "
+        "Only hide saves MP3 files: with phase, spread_spectrum, or echo, after it checks that the message "
+        "survives."
+    ]
+
+
+@pytest.mark.parametrize(
+    "frame_rate", [8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000]
+)
+def test_mp3_holds_its_own_sample_rates(frame_rate: int) -> None:
+    check_writable(MP3, 2, 2, frame_rate)
+    check_writable(MP3, 3, 1, frame_rate)
+
+
+def test_mp3_refuses_other_sample_rates_and_more_channels() -> None:
+    with pytest.raises(UnsupportedFormatError) as caught:
+        check_writable(MP3, 2, 1, 96_000)
+    assert str(caught.value) == (
+        "MP3 files hold only the sample rates 8,000, 11,025, 12,000, 16,000, 22,050, 24,000, 32,000, "
+        "44,100, and 48,000 Hz. This audio has 96,000 Hz."
+    )
+    with pytest.raises(
+        UnsupportedFormatError, match="^MP3 files hold at most 2 channels, and this audio has 6"
+    ):
+        check_writable(MP3, 2, 6, 44_100)
+
+
+@pytest.mark.parametrize(
+    ("name", "audio_format", "mp3", "expected"),
+    [
+        ("song.mp3", MP3, True, "song.stego.mp3"),
+        ("song.MP3", MP3, True, "song.stego.mp3"),
+        ("song.mp3", MP3, False, "song.stego.wav"),
+        ("song.wav", WAV, True, "song.stego.wav"),
+        ("song.flac", FLAC, True, "song.stego.flac"),
+        ("song", MP3, True, "song.stego.mp3"),
+    ],
+)
+def test_an_mp3_copy_keeps_its_format_if_it_may(
+    name: str, audio_format: AudioFormat, mp3: bool, expected: str
+) -> None:
+    assert copy_name(name, audio_format, "stego", mp3) == expected

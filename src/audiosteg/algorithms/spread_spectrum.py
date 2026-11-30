@@ -162,4 +162,5 @@ SPREAD_SPECTRUM = SpreadSpectrum(
     ),
     how="Each block gets a faint noise pattern. The pattern means 1, and the pattern upside down means 0.",
     earlier=(LSB, LSB_2, LSB_4, LSB_PARITY, ECHO),
+    mp3_levels=(0.02, 0.05, 0.1, 0.2),
 )

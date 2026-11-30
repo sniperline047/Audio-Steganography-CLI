@@ -185,3 +185,10 @@ def test_a_file_too_short_for_a_message_is_not_read_even_with_a_salt(
     monkeypatch.setattr(crypto, "derive_key", refuse)
     with pytest.raises(NoMessageError, match="with this passphrase"):
         decode(str(short), SPREAD_SPECTRUM, passphrase="sesame")
+
+
+def test_reading_also_says_how_hard_the_message_was_to_correct(hidden: Path) -> None:
+    sound = sound_in_memory(read_audio(str(hidden)))
+    message, strain = signal_keyed.read_message_strain(sound, b"sesame", SPREAD_SPECTRUM)
+    assert message == b"Secret"
+    assert 0 <= strain <= 0.5

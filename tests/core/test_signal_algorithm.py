@@ -85,3 +85,19 @@ def test_the_larger_sign_decides_the_bit() -> None:
     assert signs.needed_frames(14, encrypted=True) == signs.needed_frames(14) == 46 * 8 * 2
     with pytest.raises(TypeError, match="Test has no pattern that a passphrase can decide"):
         signs.with_pattern(b"key")
+
+
+def test_a_level_is_described_as_a_share_or_in_degrees_for_phase() -> None:
+    from audiosteg.algorithms.phase import PHASE
+
+    assert ECHO.describe_level(0.3) == "30%"
+    assert PHASE.describe_level(30.0) == "30 degrees"
+
+
+def test_only_the_algorithms_for_blocks_have_an_mp3_ladder() -> None:
+    from audiosteg.algorithms.phase import PHASE
+    from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
+
+    assert ECHO.mp3_levels == (0.3, 0.4, 0.5) and ECHO.mp3_lowest_bitrate == 96
+    assert SPREAD_SPECTRUM.mp3_levels == SPREAD_SPECTRUM.levels and SPREAD_SPECTRUM.mp3_lowest_bitrate == 96
+    assert PHASE.mp3_levels == PHASE.levels and PHASE.mp3_lowest_bitrate == 64

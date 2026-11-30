@@ -58,6 +58,11 @@ def read_message(sound: Sound, passphrase: bytes, algorithm: SignalAlgorithm) ->
     :param algorithm: An algorithm whose patterns a passphrase can decide
     :return: The message bytes
     """
+    return read_message_strain(sound, passphrase, algorithm)[0]
+
+
+def read_message_strain(sound: Sound, passphrase: bytes, algorithm: SignalAlgorithm) -> tuple[bytes, float]:
+    """Do what read_message does, and also return how hard the hardest part was to correct."""
     if not algorithm.largest_container(sound.frames, encrypted=True):
         raise NoMessageError(NOT_FOUND)
     crypto.load_aes_gcm()
@@ -70,11 +75,13 @@ def read_message(sound: Sound, passphrase: bytes, algorithm: SignalAlgorithm) ->
     found = find_header(sound, keyed)
     if found is None:
         raise NoMessageError(NOT_FOUND)
-    header = found[0]
+    header, header_strain = found
     if not header.encrypted:
         raise DamagedMessageError(DAMAGED)
-    container = read_container(sound, keyed, header).data
+    restored = read_container(sound, keyed, header)
+    container = restored.data
     try:
-        return crypto.unseal(container[HEADER_SIZE:], container[:HEADER_SIZE], keys.encryption)
+        message = crypto.unseal(container[HEADER_SIZE:], container[:HEADER_SIZE], keys.encryption)
     except WrongPassphraseError as error:
         raise DamagedMessageError(DAMAGED) from error
+    return message, max(salt.strain, header_strain, restored.strain)

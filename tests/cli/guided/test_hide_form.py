@@ -719,7 +719,7 @@ def test_a_refused_output_shows_its_advice(
         "Choose an output name that ends in .wav or .aiff." in text
     )
     assert (
-        "can damage or wipe out the message. Choose an output name that ends in .wav, .flac, or .aiff."
-        in text
+        "throwing away exactly those details. Choose an output name that ends in .wav, .flac, or .aiff, "
+        "or hide with phase, spread_spectrum, or echo, which can be saved as MP3." in text
     )
     assert all(len(line) <= 80 for line in result.text.splitlines() if line.startswith(("Error", "Choose")))

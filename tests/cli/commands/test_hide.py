@@ -729,6 +729,7 @@ def test_json_describes_the_result(run: Any, make_wav: Callable[..., Path], tmp_
         "algorithm": "lsb",
         "encrypted": False,
         "gain": 1.0,
+        "mp3": None,
     }
 
 
@@ -824,7 +825,7 @@ def test_a_lossy_output_is_refused_before_the_message_is_read(
     result = run("hide", "input.wav", "-o", name, stdin=b"never read")
     assert (result.code, result.output) == (1, "")
     assert "cannot be saved as" in result.errors
-    assert "tiny details that ears do not notice" in result.errors
+    assert "throwing away" in result.errors
     assert "Choose an output name that ends in .wav" in result.errors
     assert sorted(os.listdir(tmp_path)) == ["input.wav"]
 
@@ -907,3 +908,91 @@ def test_odd_output_names_are_refused(
     assert result.code == 1
     assert problem in result.errors
     assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+OATH = "I solemnly swear that I am up to no good."
+
+
+@pytest.mark.needs_formats
+def test_phase_is_saved_as_mp3_with_what_was_checked(run: Any, tmp_path: Path) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-m", OATH, "-o", "map.mp3", "--bitrate", "128kbps")
+    assert result.code == 0, result.errors
+    assert "MP3: 128 kbps, read back before saving" in result.output
+    assert "Level: 5 degrees, the weakest that survived" in result.output
+    assert "dB (the change for the message)" in result.output
+    assert "gapless tag (LAME)" in result.errors
+    assert decode(str(tmp_path / "map.mp3")) == OATH
+    assert run("reveal", "map.mp3").output == OATH
+    assert run("verify", "map.mp3", "-m", OATH).code == 0
+    assert run("inspect", "map.mp3").code == 0
+    assert run("compare", "sample_long", "map.mp3").code == 0
+
+
+@pytest.mark.needs_formats
+def test_json_describes_the_mp3(run: Any) -> None:
+    result = run("hide", "sample_long", "-a", "echo", "-m", "map", "-o", "map.mp3", "--json")
+    assert result.errors == ""
+    fields = json.loads(result.output)["mp3"]
+    assert fields["bitrate_kbps"] == 192 and fields["level"] in (0.3, 0.4, 0.5)
+    assert fields["comfortable"] is True and fields["strain"] <= 0.5 and fields["snr_db"] > 0
+
+
+@pytest.mark.needs_formats
+def test_a_message_with_little_room_to_spare_is_saved_with_a_warning(
+    run: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core import stego_file
+
+    monkeypatch.setattr(stego_file, "read_back_mp3", lambda *args: 0.9)
+    result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
+    assert result.code == 0, result.errors
+    assert "Level: 90 degrees\n" in result.output
+    assert "only with little room to spare. Another MP3 decoder may fail to read it." in result.errors
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("words", "error"),
+    [
+        (
+            ["-a", "lsb", "-o", "map.mp3"],
+            "Error: A message hidden with an lsb algorithm cannot be saved as MP3.",
+        ),
+        (
+            ["-a", "echo", "-o", "map.mp3", "--bitrate", "64"],
+            "Error: At 44,100 Hz, echo can be saved at 96, ",
+        ),
+        (
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "100"],
+            "Error: At 44,100 Hz, phase can be saved at 64, ",
+        ),
+        (["-a", "phase", "-o", "map.wav", "--bitrate", "128"], "Error: --bitrate is only for an MP3 output"),
+        (["-a", "phase", "-o", "map.mp3", "--bitrate", "fast"], "Error: --bitrate needs a number of kbps"),
+        (["-a", "phase", "-o", "map.mp3", "--bitrate", "0"], "Error: --bitrate needs a number of kbps"),
+    ],
+)
+def test_an_mp3_that_cannot_be_saved_is_refused_before_the_message_is_read(
+    run: Any, tmp_path: Path, words: list[str], error: str
+) -> None:
+    result = run("hide", "sample_long", *words, stdin=b"never read")
+    assert result.code != 0
+    assert result.errors.startswith(error)
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("key", "output"), [("phase", "song.stego.mp3"), ("lsb", "song.stego.wav")])
+def test_an_mp3_input_gives_an_mp3_copy_with_an_algorithm_that_survives_it(
+    run: Any, make_sound: Callable[..., Path], tmp_path: Path, key: str, output: str
+) -> None:
+    chooser = random.Random(5)
+    frames = b"".join(
+        chooser.randint(-9000, 9000).to_bytes(2, "little", signed=True) for _ in range(6 * 22050)
+    )
+    make_sound("song.mp3", frames, sample_width=2, frame_rate=22050)
+    assert default_output(str(tmp_path / "song.mp3"), key) == output
+    result = run("hide", "song.mp3", "-a", key, "-m", "map")
+    assert result.code == 0, result.errors
+    assert run("reveal", output).output == "map"
+    if key == "phase":
+        assert "MP3: 160 kbps" in result.output

@@ -39,7 +39,15 @@ def test_every_public_error_can_be_caught_as_one_type() -> None:
 
 def test_the_public_functions_keep_their_arguments() -> None:
     encode = inspect.signature(audiosteg.encode).parameters
-    assert list(encode) == ["input_path", "output_path", "message", "algorithm", "passphrase", "overwrite"]
+    assert list(encode) == [
+        "input_path",
+        "output_path",
+        "message",
+        "algorithm",
+        "passphrase",
+        "overwrite",
+        "bitrate",
+    ]
     assert encode["overwrite"].kind is inspect.Parameter.KEYWORD_ONLY
     assert encode["overwrite"].default is False
     assert encode["passphrase"].kind is inspect.Parameter.KEYWORD_ONLY

@@ -382,7 +382,8 @@ def test_a_damaged_copy_is_never_lossy(run: Any, hidden: Path, tmp_path: Path) -
     result = run("attack", hidden, "--with", "invert", "-o", "song.mp3")
     assert result.code == 1
     assert result.errors.startswith("Error: This file cannot be saved as MP3.")
-    assert "hidden message" not in result.errors and "the message" not in result.errors
+    assert "hidden message" not in result.errors
+    assert "Only hide saves MP3 files: with phase, spread_spectrum, or echo" in result.errors
     assert sorted(os.listdir(tmp_path)) == ["cover.wav", "song.wav"]
 
 

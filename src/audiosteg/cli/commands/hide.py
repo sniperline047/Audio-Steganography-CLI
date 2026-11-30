@@ -8,7 +8,7 @@ from importlib.resources import files
 
 from audiosteg.algorithms.detection import refuse_detectable
 from audiosteg.algorithms.registry import ALGORITHMS
-from audiosteg.cli.errors import CancelledError
+from audiosteg.cli.errors import CancelledError, UsageError
 from audiosteg.cli.options import (
     add_message_options,
     add_passphrase_options,
@@ -22,11 +22,12 @@ from audiosteg.cli.questions import ask_yes_no
 from audiosteg.cli.results import HideResult
 from audiosteg.cli.views import View, display_path
 from audiosteg.core import crypto
-from audiosteg.core.audio_format import WAV, copy_name, detect_format
+from audiosteg.core.audio_format import MP3, WAV, copy_name, detect_format, output_format
 from audiosteg.core.header import container_overhead
 from audiosteg.core.message_codec import message_to_bytes
+from audiosteg.core.mp3_file import DEFAULT_BITRATE, check_bitrate, default_bitrate
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
-from audiosteg.core.stego_file import count_message_bytes, hide_message, message_fits
+from audiosteg.core.stego_file import count_message_bytes, hide_message, message_fits, saves_mp3
 from audiosteg.core.wav_io import AudioSize, check_output_format, measure_input
 from audiosteg.errors import CapacityError, PassphraseRequiredError, UnsafeOutputError, UnsupportedFormatError
 from audiosteg.utils.output_path import check_output_path, normalize_output_path
@@ -39,6 +40,7 @@ EXAMPLES = """examples:
   audiosteg hide song.wav -o secret.wav -a lsb_2 --message_file letter.txt
   audiosteg hide song.flac -m "Hello"         save song.stego.flac
   audiosteg hide song.mp3 -m "Hello"          read MP3, save song.stego.wav
+  audiosteg hide sample_long -a phase -o map.mp3  save MP3, checked first
   audiosteg hide song.wav -a lsb_keyed -p     encrypt it and scatter its bits
   printf "Hello" | audiosteg hide song.wav    take the message from a pipe
 """
@@ -63,6 +65,7 @@ class HideRequest:
     algorithm: str
     passphrase: str | None = field(repr=False)
     overwrite: bool
+    bitrate: int | None = None
 
 
 def find_input(word: str) -> str:
@@ -70,13 +73,18 @@ def find_input(word: str) -> str:
     return SAMPLE_FILES.get(word, word)
 
 
-def default_output(input_file: str) -> str:
-    """Return the name of the output file, in the current folder. A lossless file keeps its format."""
+def default_output(input_file: str, algorithm: str | None = None) -> str:
+    """
+    Return the name of the output file, in the current folder. A lossless file keeps its format.
+
+    An MP3 file keeps its format too if the algorithm can save MP3 files.
+    """
     try:
         audio_format = detect_format(input_file)
     except (OSError, UnsupportedFormatError):
         audio_format = WAV
-    return copy_name(input_file, audio_format, "stego")
+    mp3 = algorithm is not None and saves_mp3(ALGORITHMS[algorithm])
+    return copy_name(input_file, audio_format, "stego", mp3)
 
 
 def check_not_sample(output_file: str) -> None:
@@ -88,17 +96,41 @@ def check_not_sample(output_file: str) -> None:
             raise UnsafeOutputError("The output path is the included sample, which cannot be replaced.")
 
 
-def check_output(input_file: str, chosen_path: str, holds_message: bool = True) -> tuple[str, bool]:
+def check_output(
+    input_file: str, chosen_path: str, holds_message: bool = True, mp3: bool = False
+) -> tuple[str, bool]:
     """
     Refuse an unsafe output path or format. Return it normalized, and whether a file would be replaced.
 
     :param holds_message: Whether the file is a copy with a hidden message, or another sound
+    :param mp3: Whether an MP3 file may be saved, because the algorithm can save one
     """
     output_file = normalize_output_path(chosen_path)
-    check_output_format(input_file, output_file, holds_message)
+    check_output_format(input_file, output_file, holds_message, mp3)
     check_output_path(input_file, output_file, overwrite=True)
     check_not_sample(output_file)
     return output_file, os.path.exists(output_file)
+
+
+def choose_bitrate(output_file: str, algorithm: str, frame_rate: int, chosen: int | None) -> int | None:
+    """Return the bitrate of an MP3 output, the usual one unless one was chosen, or None for other files."""
+    if output_format(output_file, mp3=True) != MP3:
+        if chosen is not None:
+            raise UsageError("--bitrate is only for an MP3 output, such as -o song.mp3.")
+        return None
+    known = ALGORITHMS[algorithm]
+    lowest = known.mp3_lowest_bitrate if isinstance(known, SignalAlgorithm) else 0
+    bitrate = default_bitrate(frame_rate) if chosen is None else chosen
+    check_bitrate(bitrate, frame_rate, lowest, algorithm)
+    return bitrate
+
+
+def bitrate_number(text: str) -> int:
+    """Read the value of --bitrate, such as 128 or 128kbps."""
+    number = text.strip().lower().removesuffix("kbps").strip()
+    if not number.isdigit() or not 0 < int(number) <= 1000:
+        raise UsageError("--bitrate needs a number of kbps, such as 128.")
+    return int(number)
 
 
 def check_not_source(output_file: str, sources: list[str | None]) -> None:
@@ -160,7 +192,7 @@ def advise(request: HideRequest) -> str:
 def hide(request: HideRequest) -> HideResult:
     """Hide a message."""
     try:
-        gain = hide_message(
+        hidden = hide_message(
             request.input_file,
             request.output_file,
             request.message,
@@ -168,11 +200,17 @@ def hide(request: HideRequest) -> HideResult:
             request.passphrase,
             request.overwrite,
             refuse_detectable,
+            request.bitrate,
         )
     except CapacityError as error:
         raise CapacityError(f"{error} {advise(request)}") from error
     return HideResult(
-        request.input_file, request.output_file, request.algorithm, request.passphrase is not None, gain
+        request.input_file,
+        request.output_file,
+        request.algorithm,
+        request.passphrase is not None,
+        hidden.gain,
+        hidden.mp3,
     )
 
 
@@ -203,8 +241,9 @@ def run(args: argparse.Namespace, view: View) -> int:
     """Run the command. Return the exit code."""
     input_file = find_input(args.input)
     size = measure_input(input_file)
-    chosen_output = default_output(input_file) if args.output is None else args.output
-    output_file, exists = check_output(input_file, chosen_output)
+    chosen_output = default_output(input_file, args.algorithm) if args.output is None else args.output
+    output_file, exists = check_output(input_file, chosen_output, mp3=saves_mp3(ALGORITHMS[args.algorithm]))
+    bitrate = choose_bitrate(output_file, args.algorithm, size.frame_rate, args.bitrate)
     check_not_source(output_file, [args.message_file, args.passphrase_file])
     overwrite = exists and may_replace(output_file, args.force)
     check_library(ALGORITHMS[args.algorithm])
@@ -215,7 +254,8 @@ def run(args: argparse.Namespace, view: View) -> int:
     message = message_source(args).read("Message to hide: ", limit, SIZE_ADVICE)
     passphrase = passphrases.read_new(view.note)
     view.progress("Hiding the message...")
-    view.show_hide(hide(HideRequest(input_file, output_file, message, args.algorithm, passphrase, overwrite)))
+    request = HideRequest(input_file, output_file, message, args.algorithm, passphrase, overwrite, bitrate)
+    view.show_hide(hide(request))
     return 0
 
 
@@ -243,7 +283,15 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--output",
         type=file_path,
         metavar="OUTPUT",
-        help="the new file, FLAC or AIFF if it ends in .flac or .aiff, else WAV (default: INPUT.stego.wav, "
-        "or .flac or .aiff for such input, in this folder)",
+        help="the new file, FLAC, AIFF, or MP3 if it ends in .flac, .aiff, or .mp3, else WAV "
+        "(default: INPUT.stego.wav, or .flac, .aiff, or .mp3 for such input, in this folder). "
+        "MP3 works with phase, spread_spectrum, and echo",
+    )
+    parser.add_argument(
+        "--bitrate",
+        type=bitrate_number,
+        metavar="KBPS",
+        help=f"the constant bitrate of an MP3 output (default: {DEFAULT_BITRATE}, or the highest below it "
+        "at low sample rates; at least 96, or 64 for phase)",
     )
     parser.add_argument("--force", action="store_true", help="replace an existing output file")

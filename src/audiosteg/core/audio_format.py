@@ -15,6 +15,9 @@ FLAC_MAX_CHANNELS = 8
 FLAC_MAX_RATE = 655_350
 AIFF_MAX_CHANNELS = 32_767
 AIFF_MAX_RATE = 2**30 - 1
+MP3_MAX_CHANNELS = 2
+MP3_RATES = (8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000)
+MP3_ALGORITHMS = ("phase", "spread_spectrum", "echo")
 
 
 @dataclass(frozen=True)
@@ -42,8 +45,16 @@ KNOWN_EXTENSIONS = tuple(ending for known in (*WRITABLE, MP3) for ending in know
 LOSSY_EXTENSIONS = (".mp3", ".mp2", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wma")
 
 MP3_OUTPUT = (
-    "A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny "
-    "details that ears do not notice, and that can damage or wipe out the message."
+    "A message hidden with an lsb algorithm cannot be saved as MP3. The lsb algorithms hide bits in the "
+    "tiniest details of the samples, and MP3 makes files small by throwing away exactly those details."
+)
+MP3_ADVICE = (
+    "Choose an output name that ends in .wav, .flac, or .aiff, or hide with phase, spread_spectrum, "
+    "or echo, which can be saved as MP3."
+)
+NEUTRAL_MP3_ADVICE = (
+    "Only hide saves MP3 files: with phase, spread_spectrum, or echo, after it checks that the message "
+    "survives."
 )
 LOSSY_OUTPUT = (
     "A hidden message cannot be saved as {extension}. That format is lossy: it makes files small by "
@@ -154,12 +165,13 @@ def detect_format(path: str) -> AudioFormat:
     return found
 
 
-def output_format(path: str, holds_message: bool = True) -> AudioFormat:
+def output_format(path: str, holds_message: bool = True, mp3: bool = False) -> AudioFormat:
     """
     Return the format of a new file by the end of its name. Names without a known end get WAV.
 
     :param holds_message: Whether the file is a copy with a hidden message, which the refusal of a lossy
         format explains, or another sound, such as a difference
+    :param mp3: Whether an MP3 file may be saved, because the message is hidden in a way that survives it
     """
     name = os.path.basename(path)
     if name != name.rstrip():
@@ -169,6 +181,8 @@ def output_format(path: str, holds_message: bool = True) -> AudioFormat:
         raise UnsupportedFormatError(
             f"The output name is only an ending: {name}. Put a name in front of it, such as song{extension}."
         )
+    if extension == ".mp3" and mp3:
+        return MP3
     if extension in LOSSY_EXTENSIONS:
         if not holds_message:
             shown = "MP3" if extension == ".mp3" else extension
@@ -178,6 +192,8 @@ def output_format(path: str, holds_message: bool = True) -> AudioFormat:
         else:
             refusal = UnsupportedFormatError(LOSSY_OUTPUT.format(extension=extension))
         lossless = LOSSLESS_ADVICE if holds_message else NEUTRAL_LOSSLESS_ADVICE
+        if extension == ".mp3" and has_soundfile():
+            lossless = MP3_ADVICE if holds_message else f"{lossless} {NEUTRAL_MP3_ADVICE}"
         refusal.add_note(lossless if has_soundfile() else WAV_ONLY_ADVICE)
         raise refusal
     return next((known for known in WRITABLE if extension in known.extensions), WAV)
@@ -221,6 +237,18 @@ def check_writable(
                 f"and this audio has {frame_rate:,} Hz.",
                 "Choose an output name that ends in .wav or .aiff.",
             )
+    if audio_format == MP3 and channels > MP3_MAX_CHANNELS:
+        refuse_output(
+            f"MP3 files hold at most {MP3_MAX_CHANNELS} channels, and this audio has {channels:,}.",
+            LOSSLESS_ADVICE,
+        )
+    if audio_format == MP3 and frame_rate not in MP3_RATES:
+        rates = ", ".join(f"{rate:,}" for rate in MP3_RATES[:-1])
+        refuse_output(
+            f"MP3 files hold only the sample rates {rates}, and {MP3_RATES[-1]:,} Hz. "
+            f"This audio has {frame_rate:,} Hz.",
+            LOSSLESS_ADVICE,
+        )
     if audio_format == AIFF and channels > AIFF_MAX_CHANNELS:
         refuse_output(
             f"AIFF files hold at most {AIFF_MAX_CHANNELS:,} channels, and this audio has {channels:,}.",
@@ -240,15 +268,17 @@ def keeps_format(audio_format: AudioFormat) -> AudioFormat:
     return audio_format if audio_format.lossless else WAV
 
 
-def copy_name(input_path: str, audio_format: AudioFormat, tag: str) -> str:
+def copy_name(input_path: str, audio_format: AudioFormat, tag: str, mp3: bool = False) -> str:
     """
     Return the name of a copy, such as song.stego.flac for song.flac with the tag stego.
 
     The copy keeps the format of a lossless file. Other files get a WAV copy.
+
+    :param mp3: Whether an MP3 file gets an MP3 copy
     """
     name = os.path.basename(input_path)
     stem, extension = os.path.splitext(name)
-    kept = keeps_format(audio_format)
+    kept = MP3 if mp3 and audio_format == MP3 else keeps_format(audio_format)
     if extension.lower() in kept.extensions:
         return f"{stem}.{tag}{extension.lower()}"
     if extension.lower() in (*audio_format.extensions, *WAV.extensions):
