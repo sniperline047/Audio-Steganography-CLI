@@ -69,8 +69,13 @@ class Mp3Check(NamedTuple):
 
     @property
     def comfortable(self) -> bool:
-        """Say whether the message was read back with room to spare, so that other decoders read it too."""
-        return self.strain <= COMFORTABLE_STRAIN
+        """
+        Say whether the message was read back with room to spare, so that other decoders read it too.
+
+        MP3 asks for strain below the limit, not at it: other decoders differ by 1 in some samples, and
+        that pushed messages read at exactly the limit above it.
+        """
+        return self.strain < COMFORTABLE_STRAIN
 
 
 class Hidden(NamedTuple):
@@ -327,26 +332,53 @@ def hide_in_mp3(
         embedded = True
         if check is not None:
             check(audio)
-        data = mpeg_file.encode(audio, kbps)
-        strain = read_back_mp3(mpeg_file.decode(data), message_bytes, algorithm, passphrase_bytes)
+        data, decoded = mpeg_file.round_trip(audio, kbps, algorithm.mp3_lowest_bitrate)
+        strain = read_back_mp3(decoded, message_bytes, algorithm, passphrase_bytes)
         if strain is None:
             continue
-        chosen = data, Hidden(gain, Mp3Check(kbps, level, strain, change_snr(original, audio)))
-        if strain <= COMFORTABLE_STRAIN:
+        check_result = Mp3Check(kbps, level, strain, change_snr(original, audio, gain))
+        chosen = data, Hidden(gain, check_result)
+        if check_result.comfortable:
             break
     if chosen is not None:
         return chosen
     if refusal is not None and not embedded:
+        if not getattr(refusal, "__notes__", None):
+            others = " or ".join(other_mp3_algorithms(algorithm))
+            refusal.add_note(f"Use another audio file, or {others}, which can be saved as MP3 too.")
         raise refusal
     unreadable = UnsuitableAudioError(
         f"The message could not be read back from the MP3 file at {kbps} kbps, even at the strongest "
         "level, so nothing was saved."
     )
-    unreadable.add_note(
-        "Try a higher bitrate (--bitrate 256), a longer or louder sound, phase (which survives MP3 best), "
-        "or an output name that ends in .wav, .flac, or .aiff."
-    )
+    unreadable.add_note(unreadable_advice(original.frame_rate, kbps, algorithm))
     raise unreadable
+
+
+def is_phase(algorithm: SignalAlgorithm) -> bool:
+    """Say whether an algorithm is the one that MP3 files keep best, which reaches the lowest bitrate."""
+    return algorithm.mp3_lowest_bitrate <= mpeg_file.PHASE_LOWEST_BITRATE
+
+
+def other_mp3_algorithms(algorithm: SignalAlgorithm) -> list[str]:
+    """Return the names of the other algorithms that may carry a message in an MP3 file."""
+    others = []
+    if not is_phase(algorithm):
+        others.append("phase")
+    if not algorithm.pattern_from_passphrase:
+        others.append("spread_spectrum")
+    return others
+
+
+def unreadable_advice(frame_rate: int, kbps: int, algorithm: SignalAlgorithm) -> str:
+    """Say what may help when no level of a message is read back from an MP3 file."""
+    higher = [rate for rate in mpeg_file.allowed_bitrates(frame_rate) if rate > kbps]
+    tries = [f"a higher bitrate (--bitrate {higher[-1]})"] if higher else []
+    tries.append("a longer or louder sound")
+    if not is_phase(algorithm):
+        tries.append("phase (which survives MP3 best)")
+    tries.append("an output name that ends in .wav, .flac, or .aiff")
+    return f"Try {', '.join(tries[:-1])}, or {tries[-1]}."
 
 
 def read_back_mp3(
@@ -370,10 +402,16 @@ def read_back_mp3(
     return strain if found == message_bytes else None
 
 
-def change_snr(original: AudioData, changed: AudioData) -> float | None:
-    """Return how much louder a sound is than a change to it, in dB, or None if nothing changed."""
+def change_snr(original: AudioData, changed: AudioData, gain: float = 1.0) -> float | None:
+    """
+    Return how much louder a sound is than the change that hides the message, in dB, or None if nothing
+    changed.
+
+    :param gain: What every sample was multiplied by. The change is measured against the original at that
+        volume, so that a quieter file does not count as part of the message.
+    """
     np = load_numpy()
-    before = to_numbers(sample_bytes(original.frames, original.channels, original.sample_width))
+    before = gain * to_numbers(sample_bytes(original.frames, original.channels, original.sample_width))
     after = to_numbers(sample_bytes(changed.frames, changed.channels, changed.sample_width))
     noise = float(np.sum((after - before) ** 2))
     power = float(np.sum(before**2))

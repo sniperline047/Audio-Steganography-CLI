@@ -963,19 +963,26 @@ def test_a_message_with_little_room_to_spare_is_saved_with_a_warning(
             "Error: At 44,100 Hz, echo can be saved at 96, ",
         ),
         (
-            ["-a", "phase", "-o", "map.mp3", "--bitrate", "100"],
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "144"],
             "Error: At 44,100 Hz, phase can be saved at 64, ",
         ),
+        (
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "100"],
+            "Error: --bitrate needs a bitrate of MP3 files",
+        ),
         (["-a", "phase", "-o", "map.wav", "--bitrate", "128"], "Error: --bitrate is only for an MP3 output"),
-        (["-a", "phase", "-o", "map.mp3", "--bitrate", "fast"], "Error: --bitrate needs a number of kbps"),
-        (["-a", "phase", "-o", "map.mp3", "--bitrate", "0"], "Error: --bitrate needs a number of kbps"),
+        (
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "fast"],
+            "Error: --bitrate needs a bitrate of MP3 files",
+        ),
+        (["-a", "phase", "-o", "map.mp3", "--bitrate", "0"], "Error: --bitrate needs a bitrate of MP3 files"),
     ],
 )
 def test_an_mp3_that_cannot_be_saved_is_refused_before_the_message_is_read(
     run: Any, tmp_path: Path, words: list[str], error: str
 ) -> None:
     result = run("hide", "sample_long", *words, stdin=b"never read")
-    assert result.code != 0
+    assert result.code == (2 if error.startswith("Error: --bitrate") else 1)
     assert result.errors.startswith(error)
     assert os.listdir(tmp_path) == []
 
@@ -1007,3 +1014,20 @@ def test_spread_spectrum_with_a_passphrase_is_refused_at_64_kbps_with_advice(
     result = run("hide", "sample_long", *words, stdin=b"never read")
     assert result.code == 1
     assert "Choose 96 kbps or more, or hide with phase, which can be saved at 64 kbps." in result.errors
+
+
+@pytest.mark.needs_formats
+def test_a_lowered_volume_is_said_apart_from_the_snr(run: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.core import stego_file
+
+    hide_in_mp3 = stego_file.hide_in_mp3
+
+    def quieter(*args: Any) -> Any:
+        data, hidden = hide_in_mp3(*args)
+        return data, hidden._replace(gain=0.883)
+
+    monkeypatch.setattr(stego_file, "hide_in_mp3", quieter)
+    result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
+    assert result.code == 0, result.errors
+    assert "Volume: lowered by 1.1 dB to avoid clipping" in result.output
+    assert "made quieter" not in result.errors

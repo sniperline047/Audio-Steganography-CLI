@@ -25,7 +25,13 @@ from audiosteg.core import crypto
 from audiosteg.core.audio_format import MP3, WAV, copy_name, detect_format, output_format
 from audiosteg.core.header import container_overhead
 from audiosteg.core.message_codec import message_to_bytes
-from audiosteg.core.mpeg_file import DEFAULT_BITRATE, check_bitrate, default_bitrate
+from audiosteg.core.mpeg_file import (
+    DEFAULT_BITRATE,
+    EVERY_BITRATE,
+    check_bitrate,
+    default_bitrate,
+    list_numbers,
+)
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.stego_file import count_message_bytes, hide_message, message_fits, saves_mp3
 from audiosteg.core.wav_io import AudioSize, check_output_format, measure_input
@@ -126,10 +132,14 @@ def choose_bitrate(output_file: str, algorithm: str, frame_rate: int, chosen: in
 
 
 def bitrate_number(text: str) -> int:
-    """Read the value of --bitrate, such as 128 or 128kbps."""
+    """
+    Read the value of --bitrate, such as 128 or 128kbps. Only a bitrate that MP3 files can have is read.
+
+    Whether it suits the sample rate and the algorithm is checked later, as it depends on the file.
+    """
     number = text.strip().lower().removesuffix("kbps").strip()
-    if not number.isdigit() or not 0 < int(number) <= 1000:
-        raise UsageError("--bitrate needs a number of kbps, such as 128.")
+    if not number.isdigit() or int(number) not in EVERY_BITRATE:
+        raise UsageError(f"--bitrate needs a bitrate of MP3 files: {list_numbers(list(EVERY_BITRATE))} kbps.")
     return int(number)
 
 

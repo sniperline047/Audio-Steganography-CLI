@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import math
 import os
 from collections.abc import Mapping
 from math import floor
@@ -83,11 +84,14 @@ def mp3_rows(result: HideResult) -> Rows:
     level = result.mp3.level
     strength = algorithm.describe_level(level) if isinstance(algorithm, SignalAlgorithm) else f"{level:g}"
     snr = "nothing changed" if result.mp3.snr is None else f"{result.mp3.snr:.1f} dB"
-    return [
+    rows = [
         ("MP3", f"{result.mp3.bitrate} kbps, read back before saving"),
         ("Level", f"{strength}, the weakest that survived" if result.mp3.comfortable else strength),
         ("SNR", f"{snr} (the change for the message)"),
     ]
+    if result.gain < 1:
+        rows.append(("Volume", f"lowered by {-20 * math.log10(result.gain):.1f} dB to avoid clipping"))
+    return rows
 
 
 def protection(encrypted: bool) -> str:
@@ -272,7 +276,7 @@ class View:
         if not fits:
             self.out.line("Output:")
             self.out.line(path)
-        if result.gain < 1:
+        if result.gain < 1 and result.mp3 is None:
             self.note(MADE_QUIETER.format(format_gain(result.gain)))
         if result.mp3 is not None:
             self.note(
