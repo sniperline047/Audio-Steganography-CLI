@@ -195,6 +195,15 @@ jobs:
             done
             rm sample_long.stego.wav
           done
+          "$plain/audiosteg" hide sample -m "$oath" -o map.wav
+          "$signal/audiosteg" attack map.wav --with invert --json | jq -e '.outcome == "exact" and .wrong_bits == 0'
+          "$signal/audiosteg" attack map.wav --with noise:30dB --force --json | jq -e '.outcome == "not_found"'
+          if "$signal/audiosteg" attack map.wav --with noise --force | grep -F "$oath"; then exit 1; fi
+          "$signal/audiosteg" attack sample_long --table -a phase --with invert --with gain --json |
+            jq -e '[.rows[].results[0].outcome] == ["not_found", "exact"]'
+          if "$plain/audiosteg" attack map.wav --with invert -o other.wav 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
+          grep -F 'pip install ".[signal]"' "$RUNNER_TEMP/missing.txt"
+          rm map.wav map.damaged.wav
           for name in map.flac map.aiff; do
             "$formats/audiosteg" hide sample -m "$oath" -o "$name"
             test "$("$formats/audiosteg" reveal "$name")" = "$oath"
