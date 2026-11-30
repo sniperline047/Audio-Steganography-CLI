@@ -11,8 +11,8 @@ from audiosteg import decode
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 MENU = "What would you like to do?"
-HIDE, REVEAL, VERIFY, INSPECT, COMPARE, EXPLAIN, ALGORITHMS, EXIT = (
-    (MENU, DOWN * number + ENTER) for number in range(8)
+HIDE, REVEAL, VERIFY, INSPECT, COMPARE, EXPLAIN, ALGORITHMS, ATTACK, EXIT = (
+    (MENU, DOWN * number + ENTER) for number in range(9)
 )
 
 
@@ -212,3 +212,13 @@ def test_an_error_after_the_questions_returns_to_the_menu(guide: Any, make_wav: 
     assert result.code == 1
     assert "does not exist: missing.wav" in result.text
     assert result.text.count("The same as a command:") == 1
+
+
+def test_the_attack_entry_says_when_numpy_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.cli.guided import menu
+
+    assert len(f" > {menu.ATTACK_LABEL}") <= 80
+    monkeypatch.setattr(menu, "has_numpy", lambda: True)
+    assert menu.attack_hint() is None
+    monkeypatch.setattr(menu, "has_numpy", lambda: False)
+    assert menu.attack_hint() == "Needs [signal]. Every attack uses NumPy."

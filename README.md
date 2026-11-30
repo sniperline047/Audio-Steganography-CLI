@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-ee6c4d.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-2a9d8f.svg)](https://www.python.org/)
 
-[Install](#install) · [Interactive mode](#interactive-mode) · [Commands](#commands) · [Arguments](#arguments) · [Explain mode](#explain-mode) · [Go deeper](#go-deeper)
+[Install](#install) · [Interactive mode](#interactive-mode) · [Commands](#commands) · [Arguments](#arguments) · [Explain mode](#explain-mode) · [What can the map survive?](#9-what-spells-can-the-map-survive) · [Go deeper](#go-deeper)
 
 </div>
 
@@ -35,6 +35,7 @@ With it you can:
 - 🔐 **Lock** it with a passphrase
 - 🔍 **Inspect** a file for hidden messages
 - 🎧 **Compare** the original with the copy, by numbers or by ear
+- 💥 **Attack** a copy on purpose, and see which messages survive
 - 🎓 **Learn** how it works, bit by bit
 
 > [!WARNING]
@@ -103,6 +104,7 @@ What would you like to do?
   Compare two files
   Explain an algorithm
   List the algorithms
+  Damage a copy: what spells can the map survive?
   Exit
 ```
 
@@ -270,6 +272,50 @@ An MP3 file can still be the tune you start from: `audiosteg hide song.mp3 -m "H
 > [!TIP]
 > Share the file as WAV, FLAC, or AIFF: they keep every sample, and the map, exactly. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes an `lsb` map clean, and may smudge the others. Tags such as the title or artist are not copied to the new file.
 
+### 9. What spells can the map survive?
+
+A real map gets rained on, folded, and dropped in the lake. `attack` does that to a copy of your file, on purpose, and then checks whether the message is still there, **without ever showing the message**. It needs the `[signal]` extra:
+
+```bash
+audiosteg attack map.wav --with noise:30dB
+```
+
+```
+Damaged copy written
+Output: map.damaged.wav
+Attacks: noise:30dB
+Seed: 7
+Message before: lsb, not encrypted
+Message after: not found
+Hidden bits changed: 52%
+```
+
+A whisper of hiss, 30 dB quieter than the tune, and the `lsb` map is gone: about half of its bits are wrong, which is as good as random. Try `--with invert` (the sound upside down) and the same map survives, because `-x` has the same lowest bit as `x`. Chain spells with more `--with`, such as `--with gain:-6dB --with echo:80ms`.
+
+Want the whole duel at once? `--table` hides the oath with every algorithm, casts 18 spells on each copy, and shows what survived, with a line on why. Four rows of it, for the three that hide in the sound itself:
+
+```bash
+audiosteg attack sample_long --table
+```
+
+```
+Hidden in the sound  echo    spread_spectrum  phase
+noise:20dB           -- 10%  ok 1%            ok 3%
+gain:-6dB            ok 0%   ok 0%            ok 0%
+low_pass:4000Hz      -- 4%   -- 61%           -- 81%
+invert               ok 0%   -- 100%          -- 100%
+```
+
+The honest scorecard, measured on six sounds:
+
+- The `lsb` family survives almost nothing: 2 to 4 of 18 spells. Noise, any change of volume, resampling, filters, and reverb all wipe it. It survives `invert` and an even `dc` offset, and a cut at the end or an 80 ms echo only by luck, because a short message sits in the first few milliseconds.
+- `echo`, `spread_spectrum`, and `phase` survive 5 to 15 of 18, depending on the sound. A real low-pass filter, like an old telephone, breaks `spread_spectrum` and `phase` even at 8 kHz: it delays and turns each pitch a little, which to them is like a tiny shift. `echo` survives it more often.
+- A cut at the start or a little added silence almost always wipes the map: no algorithm searches for where its message starts. Only `echo` may survive a cut or a shift of a few milliseconds, much shorter than its blocks.
+- `invert` is a weak spot of `spread_spectrum` and `phase`: they read every bit the wrong way round (100% wrong), so the map vanishes, though ears hear no difference.
+- A damaged map is never read out as the wrong words: checksums and error correction catch it.
+
+Every table, every spell, and why: [What can the map survive?](docs/robustness.md) MP3 isn't one of the spells yet; that's [issue #15](https://github.com/sniperline047/Audio-Steganography-CLI/issues/15).
+
 ## Arguments
 
 These are the ones you'll use most. Add `--help` to any command to see them all, or read the [full command reference](docs/commands.md).
@@ -291,6 +337,8 @@ These are the ones you'll use most. Add `--help` to any command to see them all,
 | `explain` | `--letter M` | The character to hide |
 | `explain` | `--file FILE` | Use samples from your own file |
 | `explain` | `--step` | Go one step at a time |
+| `attack` | `--with noise:30dB` | Damage a copy in one way; repeat it for more |
+| `attack` | `--table` | Every algorithm against every attack |
 | any | `--json` | Output for other programs |
 | any | `--plain` | No colour, no drawing |
 
@@ -356,6 +404,7 @@ They list every algorithm, show how two bits fit in each sample, and show how on
 | [Commands](docs/commands.md) | Every option, the menu, JSON, exit codes, supported audio files |
 | [Metrics](docs/metrics.md) | What SNR and the other numbers mean, and what they can't tell you |
 | [Algorithms and file format](docs/file_format.md) | How much fits, sound quality, every byte of the format, security |
+| [What can the map survive?](docs/robustness.md) | Every attack, measured tables of what survives, and why |
 | [Use from Python](docs/python_api.md) | The Python API, moving from the old layout |
 | [Contributing](CONTRIBUTING.md) | Project layout, development, adding your own algorithm |
 

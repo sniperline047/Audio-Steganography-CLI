@@ -4,22 +4,34 @@ from collections.abc import Callable
 
 from questionary import Choice
 
+from audiosteg.cli.commands.attack import attack_file, attack_table, check_numpy, keyed_note
 from audiosteg.cli.commands.compare import compare, play_sounds
 from audiosteg.cli.commands.explain import explain
 from audiosteg.cli.commands.hide import SAMPLE_WORD, hide
 from audiosteg.cli.commands.inspect import inspect_file
 from audiosteg.cli.commands.verify import verify
+from audiosteg.cli.guided.attack_form import AttackForm
 from audiosteg.cli.guided.compare_form import CompareForm
 from audiosteg.cli.guided.equivalent import command_lines, path_word
 from audiosteg.cli.guided.explain_form import ExplainForm
 from audiosteg.cli.guided.hide_form import HideForm
 from audiosteg.cli.guided.inspect_form import InspectForm
+from audiosteg.cli.guided.labels import NEEDS_SIGNAL
 from audiosteg.cli.guided.prompter import EXPECTED_ERRORS, GoBack, Prompter, note, show_problem
 from audiosteg.cli.guided.reveal_form import RevealForm
 from audiosteg.cli.views import View
+from audiosteg.core.signal_algorithm import has_numpy
 
 TIP = "Enter accepts, arrow keys move, Esc goes back, Ctrl-C leaves."
 EXIT = Choice("Exit", value="Exit")
+
+
+ATTACK_LABEL = "Damage a copy: what spells can the map survive?"
+
+
+def attack_hint() -> str | None:
+    """Say which library the attacks need if it is missing here."""
+    return None if has_numpy() else f"{NEEDS_SIGNAL}Every attack uses NumPy."
 
 
 class Guide:
@@ -105,6 +117,22 @@ class Guide:
         explain(self.view, form.algorithm, form.letter)
         self.show_command(form.command())
 
+    def attack(self) -> None:
+        """Damage a copy of a file, or show what survives every attack."""
+        from audiosteg.cli.attack_view import show_attack, show_attack_table
+
+        check_numpy()
+        form = AttackForm(self.prompter, path_word(self.last_output) or SAMPLE_WORD)
+        if not self.prompter.run(form.steps()):
+            return
+        args = form.arguments()
+        if args.table:
+            show_attack_table(self.view, attack_table(args, self.view), keyed_note(args, guided=True))
+        else:
+            show_attack(self.view, attack_file(args, self.view, form.passphrase, asked=True))
+            self.last_output = form.output_word
+        self.show_command(form.command())
+
     def algorithms(self) -> None:
         """Show every algorithm."""
         self.view.show_algorithms()
@@ -120,6 +148,7 @@ class Guide:
             Choice("Compare two files", value=self.compare),
             Choice("Explain an algorithm", value=self.explain),
             Choice("List the algorithms", value=self.algorithms),
+            Choice(ATTACK_LABEL, value=self.attack, description=attack_hint()),
         ]
         while True:
             try:

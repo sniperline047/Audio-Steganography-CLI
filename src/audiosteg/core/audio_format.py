@@ -70,6 +70,9 @@ LOSSLESS_ADVICE = (
     "Choose an output name that ends in .wav, .flac, or .aiff. "
     "They keep every sample, and the message, exactly."
 )
+NEUTRAL_LOSSLESS_ADVICE = (
+    "Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample exactly."
+)
 WAV_ONLY_ADVICE = (
     "Choose an output name that ends in .wav. "
     'FLAC and AIFF need an optional library: pip install ".[formats]"'
@@ -174,7 +177,8 @@ def output_format(path: str, holds_message: bool = True) -> AudioFormat:
             refusal = UnsupportedFormatError(MP3_OUTPUT)
         else:
             refusal = UnsupportedFormatError(LOSSY_OUTPUT.format(extension=extension))
-        refusal.add_note(LOSSLESS_ADVICE if has_soundfile() else WAV_ONLY_ADVICE)
+        lossless = LOSSLESS_ADVICE if holds_message else NEUTRAL_LOSSLESS_ADVICE
+        refusal.add_note(lossless if has_soundfile() else WAV_ONLY_ADVICE)
         raise refusal
     return next((known for known in WRITABLE if extension in known.extensions), WAV)
 
