@@ -204,7 +204,7 @@ Strengths
 - The idea is easy to understand and fast.
 Weaknesses
 - It holds less than LSB_2.
-- Editing, compressing, or converting the audio destroys the message.
+- Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.
 - Anyone who looks at the lowest bits can find the message.
 Try it
   audiosteg hide sample -m "Hello" -a lsb
@@ -509,7 +509,7 @@ The format of a file is told by its first bytes, not its name, so a FLAC file na
 - FLAC and AIFF keep every sample exactly, so every algorithm works on them and a message survives being saved and read again. A sound that the chosen format cannot hold, such as a 32-bit sound or one with 9 channels as FLAC, is refused before the program asks for the message. Use `.wav` or `.aiff`.
 - An AIFF file with two COMM chunks, or a sample rate that is not a usable number (below 1 Hz, 2³⁰ Hz or more, infinite), is refused rather than read with a guessed rate. A FLAC file that does not state its length (a streamed file) is refused too.
 - An MP3 file may start with a tag (ID3). A WAV or AIFF file behind such a tag is refused.
-- MP3 throws away details that ears do not notice, and a message lives in exactly such details, so a message is never saved as MP3. An MP3 file can be the cover: it is decoded to 16-bit samples and the copy is a WAV file with the same sample rate and channels. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
+- MP3 is lossy: it throws away details that ears do not notice. That wipes out a message of the `lsb` family, which lives in exactly such details. Messages of `echo`, `spread_spectrum`, and `phase` live in the sound itself and may survive some MP3 conversions, but nothing is promised: that has not been measured yet. `audiosteg` cannot write MP3, so a message is never saved as MP3. An MP3 file can be the cover: it is decoded to 16-bit samples and the copy is a WAV file with the same sample rate and channels. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
 - Floating point samples, μ-law, A-law, and other compressed kinds of WAV or AIFF are not supported.
 - The limit of 1 GiB holds for every file. A FLAC or MP3 file may hold at most 512 MiB of decoded sound, which is about 50 minutes of CD audio or 30 minutes of 48 kHz 24-bit stereo, and an AIFF file 1 GiB. The length is checked before anything is decoded, and again while an MP3 file is decoded, as MP3 files often only estimate it. A decoded file takes about as much memory as its decoded sound.
 - Only the sound is copied. Tags and other metadata, such as a title or cover art, are not copied to the new file.

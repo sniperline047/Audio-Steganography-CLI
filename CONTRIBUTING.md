@@ -38,7 +38,7 @@ A file is decoded into one buffer of its final size (MP3 files grow theirs, as t
 
 AIFF is read with soundfile but written by `core/aiff.py` with the standard library. libsndfile 1.2.2, which soundfile includes, writes a wrong AIFF file for 8-bit sound with an odd number of samples: it counts the padding byte at the end as one more frame, so the file reads back one sample longer. Our own writer leaves that byte out of the count, and a test reads every width and channel count back through soundfile. libsndfile also quietly changes AIFF sample rates that are not usable numbers: infinity becomes 67,108,864 Hz, 2³⁰ Hz or more becomes 800,000,000 Hz, and anything below 1 becomes 1 Hz. `check_aiff_header` reads the COMM chunk first and refuses such files, and we never write a rate of 2³⁰ Hz or more.
 
-libmpg123, inside libsndfile, prints a few lines of its own to stderr for some damaged MP3 files. They cannot be turned off from Python and are harmless. libsndfile must be 1.2.2 or newer, which every soundfile wheel includes; an older libsndfile of the system is refused.
+libmpg123, inside libsndfile, prints lines of its own to stderr for some damaged MP3 files. `quiet_errors` in `core/other_formats.py` points file descriptor 2 at the null device while an MP3 file is opened and decoded, and then restores it, so only our explanation is shown. libsndfile must be 1.2.2 or newer, which every soundfile wheel includes; an older libsndfile of the system is refused.
 
 MP3 is decoded once, from the start, without seeking. A seek to the start changes what libsndfile decodes, and decoders on different processors may differ by 1 in a few samples, so a test only compares an MP3 file with soundfile's decoding on the same computer, never with a stored hash.
 

@@ -254,21 +254,21 @@ I solemnly swear that I am up to no good.
 
 The included tune is 378 KB as a WAV file and `map.flac` is 114 KB, with the same samples. AIFF, Apple's cousin of WAV, keeps every sample too: use `-o map.aiff`. Give `hide` a FLAC or AIFF file and the copy stays FLAC or AIFF.
 
-**Why not MP3?** MP3 makes files small in another way: it throws away the tiny details that ears don't notice. Those tiny details are exactly where the message lives, so an MP3 copy is a map with the ink scrubbed off. `audiosteg` refuses:
+**Why not MP3?** MP3 makes files small in another way: it throws away tiny details that ears don't notice. The `lsb` family hides the message in exactly those details, so an MP3 copy is a map with the ink scrubbed off. `echo`, `spread_spectrum`, and `phase` write in the sound itself, so their map may survive some MP3 conversions, like ink that soaked into the parchment, but nobody promises it. `audiosteg` can't write MP3 anyway, so it refuses:
 
 ```bash
 audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.mp3
 ```
 
 ```
-Error: A hidden message cannot be saved as MP3. MP3 makes files small by throwing away the tiny details that ears do not notice, and those tiny details are exactly where the message hides.
-Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample exactly.
+Error: A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny details that ears do not notice, and that can damage or wipe out the message.
+Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample, and the message, exactly.
 ```
 
 An MP3 file can still be the tune you start from: `audiosteg hide song.mp3 -m "Hi"` reads it and saves the copy as `song.stego.wav`.
 
 > [!TIP]
-> Share the file as WAV, FLAC, or AIFF. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes the map clean. Tags such as the title or artist are not copied to the new file.
+> Share the file as WAV, FLAC, or AIFF: they keep every sample, and the map, exactly. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes an `lsb` map clean, and may smudge the others. Tags such as the title or artist are not copied to the new file.
 
 ## Arguments
 
