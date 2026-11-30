@@ -685,7 +685,7 @@ def noisy_wav(path: Path, frame_rate: int, channels: int = 1, seconds: float = 6
 
 
 @pytest.mark.needs_formats
-def test_an_mpeg_file_needs_an_mp3_sample_rate_and_at_most_two_channels(tmp_path: Path) -> None:
+def test_an_mp3_file_needs_an_mp3_sample_rate_and_at_most_two_channels(tmp_path: Path) -> None:
     odd = noisy_wav(tmp_path / "odd.wav", 44_000, seconds=1)
     with pytest.raises(UnsupportedFormatError, match="^MP3 files hold only the sample rates 8,000, "):
         encode(str(odd), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])

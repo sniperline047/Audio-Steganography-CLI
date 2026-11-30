@@ -71,7 +71,7 @@ def snr(before: list[int], after: list[int]) -> float:
 
 
 @pytest.mark.parametrize("frame_rate", MP3_RATES)
-def test_each_bitrate_is_what_the_mpeg_file_says(frame_rate: int) -> None:
+def test_each_bitrate_is_what_the_mp3_file_says(frame_rate: int) -> None:
     import numpy as np
 
     sound = np.random.default_rng(1).normal(0, 3000, frame_rate // 4).astype("<i2")
@@ -80,7 +80,7 @@ def test_each_bitrate_is_what_the_mpeg_file_says(frame_rate: int) -> None:
         assert frame_bitrate(encode(audio, kbps)) == kbps, (frame_rate, kbps)
 
 
-def test_the_bitrates_of_each_kind_of_mpeg_file() -> None:
+def test_the_bitrates_of_each_kind_of_mp3_file() -> None:
     assert allowed_bitrates(44_100) == list(MPEG1_KBPS[1:])
     assert allowed_bitrates(22_050) == list(MPEG2_KBPS[1:])
     assert allowed_bitrates(11_025) == [8, 16, 24, 32, 40, 48, 56, 64]

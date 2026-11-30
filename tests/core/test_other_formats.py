@@ -126,7 +126,7 @@ def test_lossless_files_are_decoded_exactly(
     assert describe(str(path), audio_format, LIMIT) == info
 
 
-def test_an_mpeg_file_is_decoded_as_soundfile_decodes_it_here(make_sound: Callable[..., Path]) -> None:
+def test_an_mp3_file_is_decoded_as_soundfile_decodes_it_here(make_sound: Callable[..., Path]) -> None:
     import soundfile
 
     frames = noise(2, 2, 2000)
@@ -218,7 +218,7 @@ def test_a_new_libsndfile_is_accepted(monkeypatch: pytest.MonkeyPatch, version: 
         b"ID3\x04\x00\x00\x00\x00\x02\x00" + bytes(256),
     ],
 )
-def test_a_broken_mpeg_file_is_explained(tmp_path: Path, content: bytes) -> None:
+def test_a_broken_mp3_file_is_explained(tmp_path: Path, content: bytes) -> None:
     path = tmp_path / "broken.mp3"
     path.write_bytes(content)
     with pytest.raises(UnsupportedFormatError) as caught:
@@ -271,7 +271,7 @@ def test_an_aiff_rate_that_no_wav_file_can_hold_is_refused(
         describe(str(path), AIFF, LIMIT)
 
 
-def test_an_mpeg_file_is_measured_while_it_is_decoded(make_sound: Callable[..., Path]) -> None:
+def test_an_mp3_file_is_measured_while_it_is_decoded(make_sound: Callable[..., Path]) -> None:
     path = str(make_sound("a.mp3", noise(2, 1, 4000), 1, 2, 22050))
     info, frames = decode(path, MP3, LIMIT)
     with pytest.raises(UnsupportedFormatError, match="^The decoded sound is too large"):
@@ -340,7 +340,7 @@ def test_an_aiff_file_too_large_is_told_to_be_shorter(tmp_path: Path) -> None:
     assert caught.value.__notes__ == ["Use a shorter file."]
 
 
-def test_an_mpeg_file_too_large_says_more_than_the_limit(make_sound: Callable[..., Path]) -> None:
+def test_an_mp3_file_too_large_says_more_than_the_limit(make_sound: Callable[..., Path]) -> None:
     path = str(make_sound("a.mp3", noise(2, 1, 4000), 1, 2, 22050))
     with pytest.raises(
         UnsupportedFormatError, match="^The decoded sound is too large: more than 100 bytes, and MP3"
