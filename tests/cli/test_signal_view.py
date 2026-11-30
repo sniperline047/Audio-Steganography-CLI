@@ -101,6 +101,7 @@ def test_a_result_that_was_made_quieter_says_so() -> None:
 def test_some_wrong_bits_are_explained(run: Any, make_samples: Callable[..., Path]) -> None:
     make_samples("silent.wav", [0] * 4096)
     output = run("explain", "phase", "--file", "silent.wav").output
-    assert "Some bits were read wrong" in output
+    assert "Some bits were read wrong, which happens with sounds that are hard for this algorithm." in output
+    assert "echo" not in output.split("Step 5")[1].split("Strengths")[0]
     assert "0 of 16 phases turned\n" in output
     assert SPREAD_SPECTRUM.pattern_from_passphrase and not PHASE.pattern_from_passphrase

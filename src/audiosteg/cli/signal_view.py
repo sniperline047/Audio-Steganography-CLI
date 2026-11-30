@@ -7,13 +7,17 @@ from audiosteg.algorithms.phase import PhaseCoding
 from audiosteg.algorithms.spread_spectrum import PREFIX_BLOCKS, SpreadSpectrum
 from audiosteg.analysis.signal_walkthrough import SHIFTS, ScoredBlock, SignalWalkthrough
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD
-from audiosteg.cli.echo_view import ALL_RIGHT, SOME_WRONG, show_place
+from audiosteg.cli.echo_view import ALL_RIGHT, show_place
 from audiosteg.cli.explain_view import show_character, show_letter, show_sentences, show_step, show_steps
 from audiosteg.cli.views import View, clean_for_json, count_word, describe, format_gain
 from audiosteg.cli.waveform_view import blocks_for, draw_waveform
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 PICTURE_SCALE = 1000
+SOME_WRONG = (
+    "Some bits were read wrong, which happens with sounds that are hard for this algorithm. "
+    "In a whole message, error correction repairs some wrong bits, and hide refuses a sound with too many."
+)
 WAYS_UP = ("upside down", "as it is")
 CHIPS = (
     "A chip pattern is a list of +1 and -1, one for each frame. It sounds like soft noise, "

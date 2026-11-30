@@ -60,15 +60,27 @@ def test_a_wrong_passphrase_finds_nothing(hidden: Path) -> None:
         decode(str(hidden), SPREAD_SPECTRUM, passphrase="open")
 
 
-def test_the_salt_comes_first_in_the_public_patterns(hidden: Path) -> None:
-    audio = read_audio(str(hidden))
-    salt = read_hidden_bytes(sound_in_memory(audio), SPREAD_SPECTRUM.with_pattern(b""), 0, 32)
-    keys = signal_keyed.split_key(crypto.derive_key(b"sesame", salt[:16]))
+def test_the_salt_comes_first_in_the_public_patterns(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core.protection import FEWEST_PARITY
+    from audiosteg.core.reed_solomon import make_parity
+
+    salt = bytes(range(100, 116))
+    monkeypatch.setattr(crypto, "new_salt", lambda: salt)
+    output = tmp_path / "known_salt.wav"
+    encode(str(source), str(output), "Secret", SPREAD_SPECTRUM, passphrase="sesame")
+    sound = sound_in_memory(read_audio(str(output)))
+    assert read_hidden_bytes(sound, SPREAD_SPECTRUM.with_pattern(b""), 0, 32) == salt + make_parity(
+        salt, FEWEST_PARITY
+    )
+    keys = signal_keyed.split_key(crypto.derive_key(b"sesame", salt))
     assert keys.pattern == crypto.derive_subkey(
-        crypto.derive_key(b"sesame", salt[:16]), b"audiosteg spread 1: pattern"
+        crypto.derive_key(b"sesame", salt), b"audiosteg spread 1: pattern"
     )
     assert keys.encryption != keys.pattern
     assert SPREAD_SPECTRUM.with_pattern(keys.pattern).seed != PUBLIC_SEED
+    assert decode(str(output), SPREAD_SPECTRUM, passphrase="sesame") == "Secret"
 
 
 def test_a_file_without_a_salt_has_no_message(source: Path) -> None:
