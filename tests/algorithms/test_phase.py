@@ -159,3 +159,17 @@ def test_silence_cannot_carry_anything(make_samples: Callable[..., Path], tmp_pa
     source = make_samples("silence.wav", [0] * (60 * 8 * BLOCK))
     with pytest.raises(UnsuitableAudioError):
         encode(str(source), str(tmp_path / "output.wav"), "", PHASE)
+
+
+@pytest.mark.parametrize("old", ["echo", "spread_spectrum"])
+def test_an_older_message_that_would_be_found_first_is_refused(
+    make_samples: Callable[..., Path], tmp_path: Path, old: str
+) -> None:
+    from audiosteg.algorithms.registry import ALGORITHMS
+    from audiosteg.errors import UnsuitableAudioError
+
+    assert ALGORITHMS[old] in PHASE.earlier
+    source, first = make_samples("input.wav", noise(500 * 1024, seed=5)), tmp_path / "first.wav"
+    encode(str(source), str(first), "old", ALGORITHMS[old])
+    with pytest.raises(UnsuitableAudioError, match=ALGORITHMS[old].name.split(" (")[0]):
+        encode(str(first), str(tmp_path / "output.wav"), "new", PHASE)

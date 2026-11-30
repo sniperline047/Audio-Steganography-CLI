@@ -162,3 +162,26 @@ def test_silence_has_no_salt_and_needs_no_key(
     monkeypatch.setattr(crypto, "derive_key", refuse)
     with pytest.raises(NoMessageError, match="with this passphrase"):
         decode(str(silent), SPREAD_SPECTRUM, passphrase="sesame")
+
+
+def test_a_file_too_short_for_a_message_is_not_read_even_with_a_salt(
+    hidden: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core.wav_io import AudioData, write_audio
+
+    audio = read_audio(str(hidden))
+    short = tmp_path / "short.wav"
+    write_audio(
+        str(hidden),
+        str(short),
+        AudioData(audio.channels, audio.sample_width, audio.frame_rate, audio.frames[: 2 * 300 * BLOCK]),
+        True,
+    )
+    assert not SPREAD_SPECTRUM.largest_container(300 * BLOCK, encrypted=True)
+
+    def refuse(passphrase: bytes, salt: bytes) -> bytes:
+        raise AssertionError("scrypt ran")
+
+    monkeypatch.setattr(crypto, "derive_key", refuse)
+    with pytest.raises(NoMessageError, match="with this passphrase"):
+        decode(str(short), SPREAD_SPECTRUM, passphrase="sesame")

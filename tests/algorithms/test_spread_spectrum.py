@@ -165,3 +165,43 @@ def test_the_room_with_and_without_a_passphrase(blocks: int, plain: int, encrypt
         assert SPREAD_SPECTRUM.largest_container(needed - 1, encrypted=True) < encrypted
     if plain:
         assert SPREAD_SPECTRUM.needed_frames(plain) <= frames
+
+
+def test_flattening_the_spectrum_reads_a_faint_pattern_under_loud_low_notes() -> None:
+    import numpy as np
+
+    chooser = np.random.default_rng(4)
+    blocks = 200
+    walk = np.cumsum(chooser.normal(0, 30, blocks * BLOCK))
+    cover = walk - np.convolve(walk, np.ones(4096) / 4096, "same")
+    bits = chooser.integers(0, 2, blocks).astype(np.float64)
+    changed = np.rint(
+        cover + SPREAD_SPECTRUM.change(cover, SPREAD_SPECTRUM.prepare(0, blocks * BLOCK, bits), 0.02)
+    )
+    rows = changed.reshape(blocks, BLOCK)
+    flattened = np.array(SPREAD_SPECTRUM.read_bits(rows))
+    patterns = np.stack([SPREAD_SPECTRUM.chips(number) for number in range(blocks)])
+    unflattened = (rows * patterns).sum(axis=1) > 0
+    assert np.mean(flattened != bits) <= 0.02
+    assert np.mean(unflattened != bits) >= 0.15
+
+
+def test_an_encrypted_container_counts_its_salt_apart() -> None:
+    from audiosteg.core.protection import protected_size
+
+    keyed = (32 + protected_size(131 - 16)) * 8 * BLOCK
+    assert SPREAD_SPECTRUM.needed_frames(131, encrypted=True) == keyed
+    assert SPREAD_SPECTRUM.needed_frames(131) == protected_size(131) * 8 * BLOCK != keyed
+
+
+def test_an_older_echo_message_that_would_be_found_first_is_refused(
+    make_samples: Callable[..., Path], tmp_path: Path
+) -> None:
+    from audiosteg.algorithms.echo import ECHO
+    from audiosteg.errors import UnsuitableAudioError
+
+    assert ECHO in SPREAD_SPECTRUM.earlier
+    source, echoed = make_samples("input.wav", noise(500 * BLOCK, seed=5)), tmp_path / "echo.wav"
+    encode(str(source), str(echoed), "old", ECHO)
+    with pytest.raises(UnsuitableAudioError, match="Echo"):
+        encode(str(echoed), str(tmp_path / "output.wav"), "new", SPREAD_SPECTRUM)
