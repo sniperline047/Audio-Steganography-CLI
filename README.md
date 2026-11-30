@@ -310,7 +310,7 @@ The honest scorecard, measured on six sounds:
 
 - The `lsb` family survives almost nothing: 2 to 4 of 18 spells. Noise, any change of volume, resampling, filters, and reverb all wipe it. It survives `invert` and an even `dc` offset, and a cut at the end or an 80 ms echo only by luck, because a short message sits in the first few milliseconds.
 - `echo`, `spread_spectrum`, and `phase` survive 5 to 15 of 18, depending on the sound. A real low-pass filter, like an old telephone, breaks `spread_spectrum` and `phase` even at 8 kHz: it delays and turns each pitch a little, which to them is like a tiny shift. `echo` survives it more often.
-- Nothing survives a cut at the start or 10 ms of added silence: no algorithm searches for where its message starts.
+- A cut at the start or a little added silence almost always wipes the map: no algorithm searches for where its message starts. Only `echo` may survive a cut or a shift of a few milliseconds, much shorter than its blocks.
 - `invert` is a weak spot of `spread_spectrum` and `phase`: they read every bit the wrong way round (100% wrong), so the map vanishes, though ears hear no difference.
 - A damaged map is never read out as the wrong words: checksums and error correction catch it.
 
