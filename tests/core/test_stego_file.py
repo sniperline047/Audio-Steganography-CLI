@@ -1,6 +1,7 @@
 """Tests for audiosteg/core/stego_file.py."""
 
 import errno
+import hashlib
 import os
 import zlib
 from collections.abc import Callable
@@ -9,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.cli.commands.hide import SAMPLE_FILE
 from audiosteg.core import crypto
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import build_container
@@ -533,3 +536,19 @@ def test_a_message_in_memory_is_found_also_when_it_is_damaged() -> None:
     assert finds_message(AudioData(1, 1, 8000, frames(b"ASTG\x01\x00\x00\x00\x00\x02")), LSB)
     assert finds_message(AudioData(1, 1, 8000, frames(b"ASTG\x09\x00\x00\x00\x00\x02")), LSB)
     assert not finds_message(AudioData(1, 1, 8000, frames(b"NOPE\x01\x00\x00\x00\x00\x02")), LSB)
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("lsb", "59c11b75509dadcdc5a6b0cb00f93c5e79b4387ffa2835224640ed91ef459e24"),
+        ("lsb_2", "58c7163d64840d2fb00d18cfd8580878df3e603f3a529475ed58739492f31d24"),
+        ("lsb_4", "abadeeef6355fbdd9f6d386d13c69ba99e61eeb8a53fc450310c958cfe78755a"),
+    ],
+)
+def test_wav_copies_are_the_same_bytes_as_before_other_formats(
+    tmp_path: Path, key: str, expected: str
+) -> None:
+    output = tmp_path / "output.wav"
+    encode(SAMPLE_FILE, str(output), "Mischief managed", ALGORITHMS[key])
+    assert hashlib.sha256(output.read_bytes()).hexdigest() == expected

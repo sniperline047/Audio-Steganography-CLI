@@ -1,12 +1,13 @@
 """Tests for audiosteg/algorithms/registry.py."""
 
+import random
 import re
 from collections.abc import Callable
 from itertools import product
 from pathlib import Path
 
 import pytest
-from conftest import EVERY_KEY, PLAIN_KEYS, needed_passphrase, noise_for
+from conftest import EVERY_KEY, PLAIN_KEYS, marked, needed_passphrase, noise_for
 
 from audiosteg import Algorithm, decode, encode
 from audiosteg.algorithms.echo import ECHO
@@ -20,6 +21,7 @@ from audiosteg.algorithms.registry import ALGORITHMS, reading_key
 from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
 from audiosteg.analysis.inspection import inspect as look_at
 from audiosteg.core.signal_algorithm import SignalAlgorithm
+from audiosteg.core.wav_io import read_audio
 from audiosteg.errors import UnsuitableAudioError
 
 every_byte_algorithm = pytest.mark.parametrize(
@@ -85,6 +87,71 @@ def test_every_algorithm_hides_and_reveals_a_message(
     encode(str(source), str(output), "Hello 🎵", algorithm, passphrase=passphrase)
     assert decode(str(output), algorithm, passphrase=passphrase) == "Hello 🎵"
     assert decode(str(output), passphrase=passphrase) == "Hello 🎵"
+
+
+LOSSLESS_COPIES = [
+    pytest.param(extension, width, id=f"{extension[1:]}-{8 * width}bit")
+    for extension, widths in ((".flac", (1, 2, 3)), (".aiff", (1, 2, 3, 4)))
+    for width in widths
+]
+MAGIC = {".wav": b"RIFF", ".flac": b"fLaC", ".aiff": b"FORM"}
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("extension", "width"), LOSSLESS_COPIES)
+@pytest.mark.parametrize("key", EVERY_KEY)
+def test_every_algorithm_works_in_every_lossless_format(
+    make_sound: Callable[..., Path], fast_scrypt: None, tmp_path: Path, key: str, extension: str, width: int
+) -> None:
+    output, algorithm, passphrase = tmp_path / f"output{extension}", ALGORITHMS[key], needed_passphrase(key)
+    frames = (noise_for(key) or random.Random(7).randbytes(4008)) * width
+    source = make_sound(f"cover{extension}", frames, sample_width=width)
+    encode(str(source), str(output), "Hello 🎵", algorithm, passphrase=passphrase)
+    assert output.read_bytes()[:4] == MAGIC[extension]
+    assert decode(str(output), algorithm, passphrase=passphrase) == "Hello 🎵"
+    assert decode(str(output), passphrase=passphrase) == "Hello 🎵"
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("cover", "copy"),
+    [(".wav", ".flac"), (".wav", ".aiff"), (".flac", ".wav"), (".aiff", ".flac"), (".flac", ".aiff")],
+)
+@pytest.mark.parametrize("key", [marked("lsb_2"), marked("lsb_matching"), marked("echo")])
+def test_a_copy_may_have_another_lossless_format(
+    make_wav: Callable[..., Path],
+    make_sound: Callable[..., Path],
+    tmp_path: Path,
+    key: str,
+    cover: str,
+    copy: str,
+) -> None:
+    noise = noise_for(key)
+    frames = None if noise is None else noise * 2
+    maker = make_wav if cover == ".wav" else make_sound
+    source = maker(f"cover{cover}", frames, sample_width=2)
+    output = tmp_path / f"output{copy}"
+    encode(str(source), str(output), "Mischief managed", ALGORITHMS[key])
+    assert output.read_bytes()[:4] == MAGIC[copy]
+    assert decode(str(output)) == "Mischief managed"
+    assert read_audio(str(output)).frames != read_audio(str(source)).frames
+    assert len(read_audio(str(output)).frames) == len(read_audio(str(source)).frames)
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("key", PLAIN_KEYS)
+def test_an_mp3_cover_gives_a_wav_copy_with_its_decoded_sound(
+    make_sound: Callable[..., Path], tmp_path: Path, key: str
+) -> None:
+    noise = noise_for(key) or random.Random(2).randbytes(8000)
+    source = make_sound("cover.mp3", noise * 2, sample_width=2, frame_rate=22050)
+    output = tmp_path / "output.wav"
+    encode(str(source), str(output), "Mischief managed", ALGORITHMS[key])
+    assert output.read_bytes()[:4] == b"RIFF"
+    assert decode(str(output)) == "Mischief managed"
+    decoded, copy = read_audio(str(source)), read_audio(str(output))
+    assert copy[:3] == decoded[:3] == (1, 2, 22050)
+    assert len(copy.frames) == len(decoded.frames)
 
 
 def is_sound(key: str) -> bool:
