@@ -8,6 +8,7 @@ from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.attacks import ATTACKS
 from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, WRONG, Cell, Column, SurvivalTable
 from audiosteg.cli.commands.attack import UNCHECKED, UNKNOWN, AttackResult
+from audiosteg.cli.commands.reveal import join_words
 from audiosteg.cli.views import View, clean_for_json, display_path
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
@@ -126,7 +127,7 @@ def show_attack_table(view: View, table: SurvivalTable, keyed_note: str | None) 
     ]
     notes += [f"{row.label}: {row.problem}" for row in table.rows if row.problem is not None]
     if table.skipped:
-        notes.append(f"{' and '.join(table.skipped)} need [formats], so they are left out.")
+        notes.append(f"{join_words(table.skipped)} need [formats], so they are left out.")
     if keyed_note:
         notes.append(keyed_note)
     if notes:

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from audiosteg.core.signal_algorithm import load_numpy
 from audiosteg.core.signal_samples import largest_number, sample_bytes, to_numbers, to_stored
 from audiosteg.core.wav_io import AudioData
-from audiosteg.errors import UnsuitableAudioError
+from audiosteg.errors import UnsuitableAudioError, UnsupportedFormatError
 
 if TYPE_CHECKING:
     from audiosteg.core.signal_algorithm import Numbers
@@ -30,7 +30,10 @@ UNITS = {
     "ms": {"ms": 1.0, "s": 1000.0},
     "%": {"%": 1.0},
     "bits": {"bits": 1.0},
+    "kbps": {"kbps": 1.0},
 }
+MP3_LOWEST = 32
+MP3_WIDTH = 2
 VALUE = re.compile(r"(?P<number>[+-]?\d+(?:\.\d+)?)\s*(?P<unit>[a-zA-Z%]*)", re.ASCII)
 EXAMPLES = {"resample": "resample:22050Hz"}
 
@@ -270,6 +273,25 @@ def dc_offset(change: Change, percent: float) -> Numbers:
     return change.numbers + round(change.full_scale * percent / 100)
 
 
+def mp3(change: Change, kbps: float) -> Numbers:
+    """Save the sound as an MP3 file at a constant bitrate, and read it back as 16-bit samples."""
+    from audiosteg.core import mp3_file
+    from audiosteg.core.audio_format import MP3, check_writable
+
+    channels, rate = change.numbers.shape[1], change.frame_rate
+    try:
+        check_writable(MP3, change.sample_width, channels, rate)
+        mp3_file.check_bitrate(int(kbps), rate, MP3_LOWEST)
+    except UnsupportedFormatError as error:
+        raise UnsuitableAudioError(str(error)) from error
+    stored = to_stored(change.numbers, change.sample_width)
+    audio = AudioData(channels, change.sample_width, rate, bytearray(stored.tobytes()))
+    decoded = mp3_file.decode(mp3_file.encode(audio, int(kbps)))
+    numbers = to_numbers(sample_bytes(decoded.frames, decoded.channels, MP3_WIDTH))
+    scaled: Numbers = numbers * 2.0 ** (8 * (change.sample_width - MP3_WIDTH))
+    return scaled
+
+
 def mono(change: Change, _: float) -> Numbers:
     """Mix all channels into one."""
     mixed: Numbers = change.numbers.mean(axis=1, keepdims=True)
@@ -430,6 +452,18 @@ ATTACKS = {
             "so lsb survives but lsb_2 is lost. The sound methods ignore a constant.",
             dc_offset,
             signed=True,
+        ),
+        Attack(
+            "mp3",
+            "kbps",
+            128,
+            MP3_LOWEST,
+            320,
+            "Save as MP3 at this constant bitrate (CBR) and read it back.",
+            "MP3 throws away the tiniest details, exactly where lsb hides, so every lsb message is lost. "
+            "phase survived every sound measured, down to 64 kbps. spread_spectrum survived nearly every "
+            "sound from 96 kbps, and echo hiding only some sounds, even at 320 kbps.",
+            mp3,
         ),
         Attack(
             "mono",
