@@ -10,6 +10,7 @@ from audiosteg.errors import UnsupportedFormatError
 
 DEFAULT_BITRATE = 192
 LOWEST_BITRATE = 96
+PHASE_LOWEST_BITRATE = 64
 BLOCK_FRAMES = 1 << 16
 FULL_SCALE = 2.0**31
 MPEG1_LEVELS = {
@@ -94,9 +95,15 @@ def check_bitrate(kbps: int, frame_rate: int, lowest: int = 0, who: str = "MP3 f
             f"and {who} needs at least {lowest} kbps."
         )
     if kbps not in usable:
-        raise UnsupportedFormatError(
+        refusal = UnsupportedFormatError(
             f"At {frame_rate:,} Hz, {who} can be saved at {list_numbers(usable)} kbps, not {kbps:,}."
         )
+        if PHASE_LOWEST_BITRATE <= kbps < lowest:
+            refusal.add_note(
+                f"Choose {lowest} kbps or more, or hide with phase, which can be saved at "
+                f"{PHASE_LOWEST_BITRATE} kbps."
+            )
+        raise refusal
 
 
 def encode(audio: AudioData, kbps: int) -> bytes:

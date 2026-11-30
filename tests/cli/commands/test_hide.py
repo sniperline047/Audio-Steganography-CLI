@@ -996,3 +996,14 @@ def test_an_mp3_input_gives_an_mp3_copy_with_an_algorithm_that_survives_it(
     assert run("reveal", output).output == "map"
     if key == "phase":
         assert "MP3: 160 kbps" in result.output
+
+
+@pytest.mark.needs_formats
+@pytest.mark.needs_crypto
+def test_spread_spectrum_with_a_passphrase_is_refused_at_64_kbps_with_advice(
+    run: Any, key_file: Path
+) -> None:
+    words = ["-a", "spread_spectrum", "-o", "map.mp3", "--bitrate", "64", "--passphrase_file", key_file]
+    result = run("hide", "sample_long", *words, stdin=b"never read")
+    assert result.code == 1
+    assert "Choose 96 kbps or more, or hide with phase, which can be saved at 64 kbps." in result.errors

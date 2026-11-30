@@ -209,8 +209,14 @@ def test_a_bitrate_that_cannot_be_used_is_refused(
 
 
 def test_the_refusal_names_what_is_saved() -> None:
-    with pytest.raises(UnsupportedFormatError, match="^At 44,100 Hz, echo can be saved at 96, "):
+    with pytest.raises(UnsupportedFormatError, match="^At 44,100 Hz, echo can be saved at 96, ") as caught:
         check_bitrate(64, 44_100, 96, "echo")
+    assert caught.value.__notes__ == [
+        "Choose 96 kbps or more, or hide with phase, which can be saved at 64 kbps."
+    ]
+    with pytest.raises(UnsupportedFormatError) as unknown:
+        check_bitrate(100, 44_100, 96, "spread_spectrum")
+    assert not hasattr(unknown.value, "__notes__")
     check_bitrate(64, 44_100, 64, "phase")
 
 

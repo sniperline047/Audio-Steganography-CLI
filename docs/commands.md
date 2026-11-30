@@ -69,7 +69,7 @@ SNR: 23.7 dB (the change for the message)
 Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about 1,105 samples and loses the message.
 ```
 
-The `lsb` family is refused for MP3 output, before the message is asked for: `A message hidden with an lsb algorithm cannot be saved as MP3.`, with the advice to use `.wav`, `.flac`, or `.aiff`, or one of the three. So are a bitrate that the sample rate cannot have, such as 100 or 192 at 22,050 Hz, a sample rate that MP3 cannot have, and more than 2 channels. `reveal`, `verify`, `inspect`, and `compare` read the result like any MP3 file. The bitrates, the measured levels, and why only gapless-aware decoders keep the message are in [MP3 output](file_format.md#mp3-output).
+The `lsb` family is refused for MP3 output, before the message is asked for: `A message hidden with an lsb algorithm cannot be saved as MP3.`, with the advice to use `.wav`, `.flac`, or `.aiff`, or one of the three. So are a bitrate that the sample rate cannot have, such as 100 or 192 at 22,050 Hz, a sample rate that MP3 cannot have, and more than 2 channels. `spread_spectrum` (with or without `-p`) and `echo` at 64 kbps are refused with the advice to choose 96 kbps or more, or `phase`. `reveal`, `verify`, `inspect`, and `compare` read the result like any MP3 file. The bitrates, the measured levels, and why only gapless-aware decoders keep the message are in [MP3 output](file_format.md#mp3-output).
 
 ## reveal
 
