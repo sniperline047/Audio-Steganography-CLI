@@ -6,6 +6,7 @@ from questionary import Choice
 
 from audiosteg.algorithms.detection import passphrase_only_here
 from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, damage, parse_spell
+from audiosteg.analysis.robustness import NEEDS_FORMATS
 from audiosteg.cli.commands.attack import default_output
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, check_output, find_input
 from audiosteg.cli.commands.reveal import find_message, passphrase_words, read_message
@@ -15,17 +16,27 @@ from audiosteg.cli.guided.labels import can_encrypt
 from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.views import display_path
 from audiosteg.core import crypto
+from audiosteg.core.audio_format import has_soundfile
 from audiosteg.core.wav_io import read_audio
 from audiosteg.errors import NoMessageError, UnsuitableAudioError
 from audiosteg.utils.text import escape_text
 
 ONE_FILE, TABLE = "file", "table"
-VALUE_UNITS = {"dB": "dB", "Hz": "Hz", "s": "seconds", "ms": "milliseconds", "%": "%", "bits": "bits"}
+VALUE_UNITS = {
+    "dB": "dB",
+    "Hz": "Hz",
+    "s": "seconds",
+    "ms": "milliseconds",
+    "%": "%",
+    "bits": "bits",
+    "kbps": "kbps",
+}
 
 
 def attack_choice(name: str) -> Choice:
     """Return a menu choice for an attack, with what it does shown while it is highlighted."""
-    return Choice(name, value=name, description=ATTACKS[name].explanation)
+    needs = "Needs [formats]. " if name in NEEDS_FORMATS and not has_soundfile() else ""
+    return Choice(name, value=name, description=f"{needs}{ATTACKS[name].explanation}")
 
 
 class AttackForm:

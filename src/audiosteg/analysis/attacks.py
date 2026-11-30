@@ -454,6 +454,16 @@ ATTACKS = {
             signed=True,
         ),
         Attack(
+            "mono",
+            "",
+            None,
+            0,
+            0,
+            "Mix the channels of a stereo sound into one.",
+            "lsb reads the channels in turn, so a file with fewer channels loses it.",
+            mono,
+        ),
+        Attack(
             "mp3",
             "kbps",
             128,
@@ -464,16 +474,6 @@ ATTACKS = {
             "phase survived every sound measured, down to 64 kbps. spread_spectrum survived nearly every "
             "sound from 96 kbps, and echo hiding only some sounds, even at 320 kbps.",
             mp3,
-        ),
-        Attack(
-            "mono",
-            "",
-            None,
-            0,
-            0,
-            "Mix the channels of a stereo sound into one.",
-            "lsb reads the channels in turn, so a file with fewer channels loses it.",
-            mono,
         ),
     )
 }

@@ -18,6 +18,7 @@ from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands import hide
 from audiosteg.cli.guided import hide_form
 from audiosteg.core import crypto
+from audiosteg.core.audio_format import has_soundfile
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.errors import MissingLibraryError
 
@@ -30,6 +31,7 @@ OUTPUT = "Output file [input.stego.wav]:"
 ENCRYPTION = "Encrypt the message?"
 PLAIN, ENCRYPTED = (ENCRYPTION, ENTER), (ENCRYPTION, DOWN + ENTER)
 OVERWRITE = "input.stego.wav already exists. Overwrite it?"
+SAVE_AS, BITRATE = "Save the copy as?", "Which MP3 bitrate?"
 
 
 def shown_command(text: str) -> str | None:
@@ -584,7 +586,8 @@ def test_the_longer_sample_holds_an_echo_message(
     encryption(False)
     longer = ("Which audio file?", DOWN * 2 + ENTER)
     output = ("Output file [sample_long.stego.wav]:", ENTER)
-    result = guide(START, longer, message("hidden"), ECHO_NUMBER, output)
+    lossless = [(SAVE_AS, ENTER)] if has_soundfile() else []
+    result = guide(START, longer, message("hidden"), ECHO_NUMBER, *lossless, output)
     assert result.code == 0
     written = tmp_path / "sample_long.stego.wav"
     assert decode(str(written)) == "hidden"
@@ -723,3 +726,126 @@ def test_a_refused_output_shows_its_advice(
         "or hide with phase, spread_spectrum, or echo, which can be saved as MP3." in text
     )
     assert all(len(line) <= 80 for line in result.text.splitlines() if line.startswith(("Error", "Choose")))
+
+
+LONGER = ("Which audio file?", DOWN * 2 + ENTER)
+
+
+def algorithm_number(key: str) -> tuple[str, str]:
+    """Return the answer that chooses an algorithm that can hold any short message, by its place."""
+    return ("Which algorithm?", DOWN * list(ALGORITHMS).index(key) + ENTER)
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("key", ["phase", "spread_spectrum", "echo"])
+def test_the_longer_sample_can_be_saved_as_mp3(
+    guide: Any, run: Any, encryption: Callable[[bool], None], tmp_path: Path, key: str
+) -> None:
+    encryption(False)
+    bitrates = [192, 320, 256, 224, 160, 128, 112, 96] + ([80, 64] if key == "phase" else [])
+    choose_128 = (BITRATE, DOWN * bitrates.index(128) + ENTER)
+    output = ("Output file [sample_long.stego.mp3]:", ENTER)
+    result = guide(
+        START, LONGER, message("hidden"), algorithm_number(key), (SAVE_AS, DOWN + ENTER), choose_128, output
+    )
+    assert result.code == 0, result.text
+    written = tmp_path / "sample_long.stego.mp3"
+    assert decode(str(written)) == "hidden"
+    assert "128 kbps, read back before saving" in result.text
+    for text in (
+        "Lossless, like the input (WAV, FLAC, or AIFF)",
+        "MP3, a smaller file",
+        "192 kbps (the usual)",
+    ):
+        assert text in result.text
+    assert "Which MP3 bitrate? (higher keeps more of the sound and the message)" in result.text
+    command = shown_command(result.text)
+    assert command == f"audiosteg hide sample_long -a {key} -o sample_long.stego.mp3 --bitrate 128"
+    assert run(*words_of(command)[1:], "--force", stdin=b"hidden").code == 0
+
+
+@pytest.mark.needs_formats
+def test_the_usual_bitrate_comes_first_and_back_returns_to_the_format(
+    guide: Any, encryption: Callable[[bool], None], tmp_path: Path
+) -> None:
+    encryption(False)
+    result = guide(
+        START,
+        LONGER,
+        message("hidden"),
+        algorithm_number("phase"),
+        (SAVE_AS, DOWN + ENTER),
+        (BITRATE, ESCAPE),
+        (SAVE_AS, ENTER),
+        ("Output file [sample_long.stego.wav]:", ENTER),
+    )
+    assert result.code == 0, result.text
+    assert decode(str(tmp_path / "sample_long.stego.wav")) == "hidden"
+    assert "192 kbps (the usual)" in result.text
+
+
+@pytest.mark.needs_formats
+def test_a_typed_mp3_name_gets_the_usual_bitrate(
+    guide: Any, encryption: Callable[[bool], None], tmp_path: Path
+) -> None:
+    encryption(False)
+    result = guide(
+        START,
+        LONGER,
+        message("hidden"),
+        algorithm_number("phase"),
+        (SAVE_AS, ENTER),
+        ("Output file [sample_long.stego.wav]:", f"typed.mp3{ENTER}"),
+    )
+    assert result.code == 0, result.text
+    assert "192 kbps, read back before saving" in result.text
+    assert shown_command(result.text) == "audiosteg hide sample_long -a phase -o typed.mp3 --bitrate 192"
+
+
+@pytest.mark.needs_formats
+def test_an_mp3_choice_with_a_wav_name_saves_wav(
+    guide: Any, encryption: Callable[[bool], None], tmp_path: Path
+) -> None:
+    encryption(False)
+    result = guide(
+        START,
+        LONGER,
+        message("hidden"),
+        algorithm_number("phase"),
+        (SAVE_AS, DOWN + ENTER),
+        (BITRATE, ENTER),
+        ("Output file [sample_long.stego.mp3]:", f"typed.wav{ENTER}"),
+    )
+    assert result.code == 0, result.text
+    assert decode(str(tmp_path / "typed.wav")) == "hidden"
+    assert "--bitrate" not in result.text
+
+
+@pytest.mark.needs_formats
+def test_mp3_is_not_offered_for_lsb_or_a_sound_that_mp3_cannot_carry(
+    guide: Any, encryption: Callable[[bool], None], make_wav: Callable[..., Path]
+) -> None:
+    encryption(False)
+    result = guide(
+        START, LONGER, message("hidden"), FIRST_ALGORITHM, ("Output file [sample_long.stego.wav]:", ENTER)
+    )
+    assert result.code == 0 and SAVE_AS not in result.text
+    make_wav(frames=noise_for("echo"))
+    result = guide(
+        START, OWN_FILE, INPUT, message("hidden"), algorithm_number("echo"), (OUTPUT, f"x.wav{ENTER}")
+    )
+    assert result.code == 0 and SAVE_AS not in result.text
+
+
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("no_soundfile")
+def test_mp3_is_not_offered_without_soundfile(guide: Any, encryption: Callable[[bool], None]) -> None:
+    encryption(False)
+    result = guide(
+        START,
+        LONGER,
+        message("hidden"),
+        algorithm_number("phase"),
+        ("Output file [sample_long.stego.wav]:", ENTER),
+    )
+    assert result.code == 0 and SAVE_AS not in result.text
