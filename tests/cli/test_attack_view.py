@@ -156,3 +156,9 @@ def test_a_drawn_panel() -> None:
     shown = out.getvalue()
     assert "Damaged copy written" in shown and "──" in shown
     assert "read exactly, the same as before" in shown and "Hidden bits changed" in shown
+
+
+def test_a_table_without_rows_shows_its_notes() -> None:
+    view, out = views()
+    show_attack_table(view, SurvivalTable("c.wav", 3, 7, (Column("lsb"),), (), ()), None)
+    assert "Hidden in samples" not in out.getvalue() and "Why:" in out.getvalue()

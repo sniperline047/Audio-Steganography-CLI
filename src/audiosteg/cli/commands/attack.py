@@ -16,6 +16,7 @@ from audiosteg.analysis.robustness import (
     WRONG,
     SurvivalTable,
     survival_table,
+    table_spells,
     wrong_share,
 )
 from audiosteg.cli.commands.hide import (
@@ -29,7 +30,6 @@ from audiosteg.cli.commands.reveal import HiddenMessage, find_message, join_word
 from audiosteg.cli.errors import UsageError
 from audiosteg.cli.message_input import MessageSource
 from audiosteg.cli.options import add_message_options, file_path, passphrase_source
-from audiosteg.cli.passphrase import PassphraseSource
 from audiosteg.cli.results import RevealResult
 from audiosteg.cli.views import View
 from audiosteg.core import crypto
@@ -37,8 +37,14 @@ from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.audio_format import WAV, copy_name, detect_format
 from audiosteg.core.signal_algorithm import SignalAlgorithm, has_numpy
 from audiosteg.core.stego_file import read_header
-from audiosteg.core.wav_io import read_audio, write_audio
-from audiosteg.errors import MissingLibraryError, NoMessageError, StegoError, UnsupportedFormatError
+from audiosteg.core.wav_io import AudioData, measure_input, read_audio, write_audio
+from audiosteg.errors import (
+    MissingLibraryError,
+    NoMessageError,
+    StegoError,
+    UnsuitableAudioError,
+    UnsupportedFormatError,
+)
 
 HELP = "damage a copy of an audio file on purpose, to see which messages survive"
 EXAMPLES = """examples:
@@ -89,7 +95,7 @@ def spell_word(text: str) -> Spell:
     try:
         return parse_spell(text)
     except ValueError as error:
-        raise UsageError(f"{error} Example: --with noise:30dB") from error
+        raise UsageError(str(error)) from error
 
 
 def seed_number(text: str) -> int:
@@ -170,37 +176,58 @@ def measure_bits(input_file: str, output_file: str, hidden: HiddenMessage) -> fl
     return wrong_share(input_file, output_file, algorithm, header.container_size)
 
 
-def find_before(
-    input_file: str, algorithm: str | None, passphrases: PassphraseSource
-) -> HiddenMessage | None:
+def find_before(input_file: str, algorithm: str | None, wanted: bool) -> HiddenMessage | None:
     """Find the message of the file before it is damaged, or return None."""
     try:
-        return find_message(input_file, algorithm, passphrases.wanted)
+        return find_message(input_file, algorithm, wanted)
     except NoMessageError:
         return None
 
 
-def attack_file(args: argparse.Namespace, view: View) -> AttackResult:
-    """Write a damaged copy, and say what happened to its message."""
+def damaged_audio(input_file: str, spells: list[Spell], seed: int, view: View) -> AudioData:
+    """Damage the sound of a file. A problem of an attack says to choose another value."""
+    audio = read_audio(input_file)
+    if audio.channels == 1 and any(spell.attack is ATTACKS["mono"] for spell in spells):
+        view.note("The sound already has one channel, so mono changes nothing.")
+    try:
+        return damage(audio, spells, seed)
+    except UnsuitableAudioError as error:
+        error.add_note("Choose another value for this attack.")
+        raise
+
+
+def attack_file(
+    args: argparse.Namespace, view: View, passphrase: str | None = None, asked: bool = False
+) -> AttackResult:
+    """
+    Write a damaged copy, and say what happened to its message.
+
+    :param passphrase: A passphrase that was asked for already, as the guided mode does
+    :param asked: Whether the person was already asked about a message that only a passphrase finds
+    """
     input_file = find_input(args.input)
     chosen_output = default_output(input_file) if args.output is None else args.output
-    output_file, exists = check_output(input_file, chosen_output)
+    output_file, exists = check_output(input_file, chosen_output, holds_message=False)
     check_not_source(output_file, [args.passphrase_file])
     overwrite = exists and may_replace(output_file, args.force)
     passphrases = passphrase_source(args)
-    if passphrases.wanted:
+    wanted = passphrases.wanted or passphrase is not None
+    if wanted:
         crypto.check_available()
     algorithm = args.algorithm[0] if args.algorithm else None
-    hidden = find_before(input_file, algorithm, passphrases)
-    passphrase = passphrases.read(view.note) if hidden is not None and hidden.encrypted else None
+    hidden = find_before(input_file, algorithm, wanted)
+    if hidden is not None and hidden.encrypted and passphrase is None:
+        passphrase = passphrases.read(view.note)
+    if hidden is None or not hidden.encrypted:
+        passphrase = None
     revealed = None if hidden is None else read_before(hidden, passphrase)
     if hidden is not None and revealed is not None:
         hidden = HiddenMessage(input_file, revealed.algorithm, hidden.encrypted)
     view.progress("Damaging a copy...")
-    write_audio(input_file, output_file, damage(read_audio(input_file), args.spells, args.seed), overwrite)
+    write_audio(input_file, output_file, damaged_audio(input_file, args.spells, args.seed, view), overwrite)
     spells = tuple(spell.label for spell in args.spells)
     if hidden is None:
-        keyed_hint = not passphrases.wanted and bool(passphrase_only_here())
+        keyed_hint = not wanted and not asked and bool(passphrase_only_here())
         return AttackResult(input_file, output_file, spells, args.seed, None, False, None, None, keyed_hint)
     before = None if revealed is None else revealed.message
     outcome = read_after(input_file, output_file, hidden, passphrase, before)
@@ -219,6 +246,8 @@ def attack_file(args: argparse.Namespace, view: View) -> AttackResult:
 def attack_table(args: argparse.Namespace, view: View) -> SurvivalTable:
     """Hide a message with every algorithm, damage every copy, and read them back."""
     cover = find_input(args.input)
+    if args.spells and not table_spells(args.spells, measure_input(cover).channels):
+        raise UsageError("mono needs a sound with two or more channels. Choose other attacks with --with.")
     passphrases = passphrase_source(args)
     if passphrases.wanted:
         crypto.check_available()
@@ -317,7 +346,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=seed_number,
         default=DEFAULT_SEED,
         metavar="N",
-        help=f"the seed of random attacks: the same seed gives the same damage (default: {DEFAULT_SEED})",
+        help="the seed of noise, reverb, and, with --table, the random choices of lsb_matching and "
+        f"lsb_parity: the same seed gives the same result (default: {DEFAULT_SEED})",
     )
     parser.add_argument(
         "-o",

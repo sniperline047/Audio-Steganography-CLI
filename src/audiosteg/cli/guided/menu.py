@@ -129,7 +129,7 @@ class Guide:
         if args.table:
             show_attack_table(self.view, attack_table(args, self.view), passphrase_words(args))
         else:
-            show_attack(self.view, attack_file(args, self.view))
+            show_attack(self.view, attack_file(args, self.view, form.passphrase, asked=True))
             self.last_output = form.output_word
         self.show_command(form.command())
 

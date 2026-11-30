@@ -4,13 +4,18 @@ import argparse
 
 from questionary import Choice
 
+from audiosteg.algorithms.detection import passphrase_only_here
 from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, parse_spell
 from audiosteg.cli.commands.attack import default_output
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, check_output, find_input
+from audiosteg.cli.commands.reveal import find_message, passphrase_words
 from audiosteg.cli.guided.equivalent import command_line, option_safe, path_word
 from audiosteg.cli.guided.inspect_form import SAMPLE_HELP
-from audiosteg.cli.guided.prompter import GoBack, Prompter, Step
+from audiosteg.cli.guided.labels import can_encrypt
+from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.views import display_path
+from audiosteg.core import crypto
+from audiosteg.errors import NoMessageError
 from audiosteg.utils.text import escape_text
 
 ONE_FILE, TABLE = "file", "table"
@@ -36,6 +41,7 @@ class AttackForm:
         self.overwrite = False
         self.attack = ""
         self.spell: Spell | None = None
+        self.passphrase: str | None = None
 
     def ask_mode(self) -> bool:
         """Ask what to do."""
@@ -56,6 +62,36 @@ class AttackForm:
             question, default = f"Audio file to damage ({SAMPLE_HELP})", self.default_file
         self.input_word = option_safe(self.prompter.file(question, default))
         find_input(self.input_word)
+        return True
+
+    def ask_passphrase(self) -> bool:
+        """Ask for the passphrase of an encrypted message, or of one that only a passphrase finds."""
+        self.passphrase = None
+        if self.mode == TABLE:
+            return False
+        try:
+            hidden = find_message(find_input(self.input_word))
+        except NoMessageError:
+            hidden = None
+        if hidden is None:
+            if not passphrase_only_here() or not can_encrypt():
+                return False
+            maybe = (
+                f"No message was detected. {passphrase_words()} may have made this file with a passphrase."
+            )
+            note(self.prompter.view, maybe)
+            if not self.prompter.choose(
+                "Check such a message too?",
+                [
+                    Choice("No, only damage a copy", value=False),
+                    Choice("Yes, with my passphrase", value=True),
+                ],
+            ):
+                return True
+        elif not hidden.encrypted:
+            return False
+        crypto.check_available()
+        self.passphrase = self.prompter.hidden("Passphrase")
         return True
 
     def ask_attack(self) -> bool:
@@ -87,7 +123,7 @@ class AttackForm:
             return False
         input_file = find_input(self.input_word)
         self.output_word = self.prompter.file("Damaged copy", default_output(input_file))
-        self.output_file, self.overwrite = check_output(input_file, self.output_word)
+        self.output_file, self.overwrite = check_output(input_file, self.output_word, holds_message=False)
         return True
 
     def ask_overwrite(self) -> bool:
@@ -105,6 +141,7 @@ class AttackForm:
         return [
             self.ask_mode,
             self.ask_file,
+            self.ask_passphrase,
             self.ask_attack,
             self.ask_value,
             self.ask_output,
@@ -134,6 +171,8 @@ class AttackForm:
         assert self.spell is not None
         words = ["audiosteg", "attack", self.input_word, "--with", self.spell.label]
         words += ["-o", path_word(self.output_word)]
+        if self.passphrase is not None:
+            words.append("-p")
         if self.overwrite:
             words.append("--force")
         return command_line(*words)

@@ -282,7 +282,12 @@ def test_the_table_with_a_passphrase(run: Any, tmp_path: Path) -> None:
         ([], "Choose an attack, such as --with noise:30dB, or add --table."),
         (["--with", "invert", "-a", "lsb", "-a", "echo"], "Without --table, -a can be given once."),
         (["--with", "loud"], "Unknown attack. Choose from: noise,"),
-        (["--with", "gain:99"], "gain takes a value from -60 to 60 dB. Example: --with noise:30dB"),
+        (["--with", "gain:99"], "gain takes a value from -60 to 60 dB.\n"),
+        (["--with", "noise:abc"], "noise needs a number, such as noise:30dB.\n"),
+        (
+            ["--with", "loud"],
+            "Unknown attack. Choose from: noise, gain, bits, resample, cut_start, cut_end, shift, ",
+        ),
         (["--with", "invert", "--seed", "-1"], "--seed needs a whole number from 0 to 4294967295."),
         (["--with", "invert", "--seed", "4294967296"], "--seed needs a whole number"),
         (["--with", "invert", "-a", "lsb_3"], "Unknown algorithm. Choose from: lsb,"),
@@ -338,3 +343,37 @@ def test_a_header_that_cannot_be_read_still_counts_as_found(
     path = make_wav(frames=embed(b"ASTG\x01\0\xff\xff\xff\xff", 1))
     assert attack.still_found(str(path), ALGORITHMS["lsb"])
     assert not attack.still_found(attack.find_input("sample"), ALGORITHMS["lsb"])
+
+
+@pytest.mark.needs_signal
+def test_mono_needs_two_channels(
+    run: Any, hidden: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hid: list[object] = []
+    monkeypatch.setattr("audiosteg.analysis.robustness.encode", lambda *args, **options: hid.append(args))
+    refused = run("attack", "sample_long", "--table", "--with", "mono")
+    assert (refused.code, hid) == (2, [])
+    assert refused.errors.startswith("Error: mono needs a sound with two or more channels.")
+    copied = run("attack", hidden, "--with", "mono", "--json")
+    assert copied.code == 0 and json.loads(copied.output)["outcome"] == "exact"
+    assert "The sound already has one channel, so mono changes nothing." in copied.errors
+
+
+@pytest.mark.needs_signal
+def test_a_problem_of_an_attack_asks_for_another_value(run: Any, hidden: Path, tmp_path: Path) -> None:
+    result = run("attack", hidden, "--with", "cut_start:10s")
+    assert result.code == 1
+    assert result.errors == (
+        "Error: The cut is as long as the sound, so nothing would be left.\n"
+        "Choose another value for this attack.\n"
+    )
+    assert sorted(os.listdir(tmp_path)) == ["cover.wav", "song.wav"]
+
+
+@pytest.mark.needs_signal
+def test_a_damaged_copy_is_never_lossy(run: Any, hidden: Path, tmp_path: Path) -> None:
+    result = run("attack", hidden, "--with", "invert", "-o", "song.mp3")
+    assert result.code == 1
+    assert result.errors.startswith("Error: This file cannot be saved as MP3.")
+    assert "hidden message" not in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["cover.wav", "song.wav"]

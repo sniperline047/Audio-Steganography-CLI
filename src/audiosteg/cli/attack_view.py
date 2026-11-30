@@ -66,6 +66,8 @@ def group_name(column: Column) -> str:
 
 def show_group(view: View, table: SurvivalTable, title: str, indexes: list[int]) -> None:
     """Show the columns of one group, rows of attacks."""
+    if not table.rows:
+        return
     labels = [row.label for row in table.rows]
     first = max(len(title), *(len(label) for label in labels))
     widths = [

@@ -85,7 +85,7 @@ def test_attacks_without_a_value_or_with_their_own_unit(guide: Any, song: Path, 
         NO_COLOR="1",
     )
     assert result.code == 0
-    assert "Error: Unknown attack." in result.text
+    assert "Error: resample needs a number, such as resample:22050Hz." in result.text
     assert commands(result.text) == [
         "audiosteg attack song.wav --with invert -o song.damaged.wav",
         "audiosteg attack song.wav --with resample:1000Hz -o low.wav",
@@ -165,3 +165,72 @@ def test_without_numpy_the_menu_explains_what_to_install(guide: Any, no_numpy: N
 def test_an_attack_is_offered_with_what_it_does() -> None:
     choice = attack_choice("echo")
     assert choice.value == "echo" and choice.description is not None and "later" in choice.description
+
+
+@pytest.mark.needs_signal
+@pytest.mark.needs_crypto
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_message_that_only_a_passphrase_finds_is_checked(
+    guide: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encode(str(make_wav()), str(tmp_path / "keyed.wav"), "secret", ALGORITHMS["lsb_keyed"], passphrase="pw")
+    result = guide(
+        ATTACK,
+        (MODE, ENTER),
+        (file_question("sample"), f"keyed.wav{ENTER}"),
+        ("Check such a message too?", DOWN + ENTER),
+        ("Passphrase:", f"pw{ENTER}"),
+        (WHICH, DOWN * 11 + ENTER),
+        ("Damaged copy [keyed.damaged.wav]:", ENTER),
+        ATTACK,
+        (MODE, ENTER),
+        (file_question("keyed.damaged.wav"), f"keyed.wav{ENTER}"),
+        ("Check such a message too?", ENTER),
+        (WHICH, DOWN * 11 + ENTER),
+        ("Damaged copy [keyed.damaged.wav]:", f"plain.wav{ENTER}"),
+        NO_COLOR="1",
+    )
+    assert result.code == 0
+    assert "may have made this file" in result.text
+    assert re.search("Message before:? +lsb_keyed, encrypted", result.text)
+    assert re.search("Message before:? +none found", result.text)
+    assert "secret" not in result.text and "-p or --passphrase_file" not in result.text
+    assert commands(result.text) == [
+        "audiosteg attack keyed.wav --with invert -o keyed.damaged.wav -p",
+        "audiosteg attack keyed.wav --with invert -o plain.wav",
+    ]
+
+
+@pytest.mark.needs_signal
+@pytest.mark.needs_crypto
+@pytest.mark.usefixtures("fast_scrypt")
+def test_an_encrypted_message_asks_for_its_passphrase(
+    guide: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encode(str(make_wav()), str(tmp_path / "locked.wav"), "secret", ALGORITHMS["lsb"], passphrase="pw")
+    result = guide(
+        ATTACK,
+        (MODE, ENTER),
+        (file_question("sample"), f"locked.wav{ENTER}"),
+        ("Passphrase:", f"pw{ENTER}"),
+        (WHICH, DOWN * 11 + ENTER),
+        ("Damaged copy [locked.damaged.wav]:", ENTER),
+        NO_COLOR="1",
+    )
+    assert re.search("Message before:? +lsb, encrypted", result.text)
+    assert commands(result.text) == ["audiosteg attack locked.wav --with invert -o locked.damaged.wav -p"]
+
+
+@pytest.mark.needs_signal
+def test_without_encryption_no_passphrase_is_offered(guide: Any, no_library: None, tmp_path: Path) -> None:
+    result = guide(
+        ATTACK,
+        (MODE, ENTER),
+        (file_question("sample"), ENTER),
+        (WHICH, DOWN * 11 + ENTER),
+        ("Damaged copy [sample.damaged.wav]:", ENTER),
+        NO_COLOR="1",
+    )
+    assert result.code == 0
+    assert "Check such a message" not in result.text
+    assert re.search("Message before:? +none found", result.text)
