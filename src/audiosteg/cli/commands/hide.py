@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass, field
 from importlib.resources import files
 
+from audiosteg.algorithms.detection import refuse_detectable
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.errors import CancelledError
 from audiosteg.cli.options import (
@@ -151,6 +152,7 @@ def hide(request: HideRequest) -> HideResult:
             ALGORITHMS[request.algorithm],
             request.passphrase,
             request.overwrite,
+            refuse_detectable,
         )
     except CapacityError as error:
         raise CapacityError(f"{error} {advise(request)}") from error

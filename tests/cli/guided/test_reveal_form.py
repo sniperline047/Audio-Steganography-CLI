@@ -11,6 +11,8 @@ from audiosteg import encode
 from audiosteg.algorithms.echo import ECHO
 from audiosteg.algorithms.lsb import LSB, LSB_2
 from audiosteg.algorithms.lsb_keyed import LSB_KEYED
+from audiosteg.cli.commands.reveal import passphrase_words
+from audiosteg.core import stego_file
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 REVEAL, VERIFY = (("What would you like to do?", DOWN * number + ENTER) for number in (1, 2))
@@ -236,7 +238,7 @@ def test_a_keyed_message_behind_an_encrypted_echo_can_be_read(
 ) -> None:
     echo, both = str(tmp_path / "echo.wav"), str(tmp_path / "both.wav")
     encode(str(make_wav(frames=noise_for("echo"))), echo, "in the sound", ECHO, passphrase="other")
-    encode(echo, both, "scattered", LSB_KEYED, passphrase="sésame")
+    stego_file.encode(echo, both, "scattered", LSB_KEYED, passphrase="sésame")
     keyed = (NEXT, DOWN + ENTER)
     result = guide(REVEAL, file("both.wav"), passphrase("sésame"), keyed, passphrase("sésame"))
     assert (result.code, "\nscattered\n" in result.text) == (0, True)
@@ -291,10 +293,8 @@ def test_enter_for_a_file_without_a_message_asks_for_another_file(
     make_wav(name="nothing.wav")
     result = guide(REVEAL, file("nothing.wav"), OTHER_FILE, file("plain.wav"))
     assert (result.code, "Passphrase:" in result.text) == (0, False)
-    assert (
-        "No message was detected. lsb_keyed or spread_spectrum may have made this file with a passphrase."
-        in result.text
-    )
+    maybe = f"No message was detected. {passphrase_words()} may have made this file with a passphrase."
+    assert maybe in result.text
     assert "\nplain message\n" in result.text
 
 
@@ -338,3 +338,14 @@ def test_every_other_algorithm_that_a_passphrase_finds_is_offered(
     result = guide(REVEAL, file("echo.wav"), passphrase("sésame"), (NEXT, CTRL_C), leave=False)
     assert "Look for a message of lsb_keyed in this file" in result.text
     assert "Look for a message of spread_spectrum in this file" in result.text
+
+
+@pytest.mark.usefixtures("no_numpy")
+def test_only_what_can_look_here_is_offered_for_an_undetected_message(
+    guide: Any, make_wav: Callable[..., Path]
+) -> None:
+    make_wav(name="nothing.wav")
+    result = guide(REVEAL, file("nothing.wav"), (UNDETECTED, CTRL_C), leave=False)
+    assert "No message was detected. lsb_keyed may have made this file with a passphrase." in result.text
+    assert "lsb_keyed: " in result.text
+    assert "spread_spectrum: " not in result.text

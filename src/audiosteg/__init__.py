@@ -1,8 +1,7 @@
 """Hide text messages in WAV files and read them back."""
 
-from audiosteg.algorithms.detection import decode
+from audiosteg.algorithms.detection import decode, encode
 from audiosteg.core.algorithm import Algorithm
-from audiosteg.core.stego_file import encode
 from audiosteg.errors import (
     CapacityError,
     DamagedMessageError,

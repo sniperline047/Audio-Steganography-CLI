@@ -264,16 +264,21 @@ def find_old_message(audio: AudioData, earlier: tuple[Algorithm | SignalAlgorith
     return None
 
 
+def old_message_error(name: str) -> UnsuitableAudioError:
+    """Return the error for a result in which an older message would be found before the new one."""
+    error = UnsuitableAudioError(
+        f"This file already holds a message hidden with {name}, and it would still be found "
+        "before the new one, so nothing was saved."
+    )
+    error.add_note("Start from a file that never held a message, such as the original recording.")
+    return error
+
+
 def refuse_old_message(audio: AudioData, earlier: tuple[Algorithm | SignalAlgorithm, ...]) -> None:
     """Refuse a result in which an older message would be found before the new one."""
     name = find_old_message(audio, earlier)
     if name is not None:
-        error = UnsuitableAudioError(
-            f"This file already holds a message hidden with {name}, and it would still be found "
-            "before the new one, so nothing was saved."
-        )
-        error.add_note("Start from a file that never held a message, such as the original recording.")
-        raise error
+        raise old_message_error(name)
 
 
 def embed_container(

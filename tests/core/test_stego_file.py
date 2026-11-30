@@ -517,3 +517,17 @@ def test_older_algorithms_still_make_the_same_files(
     tmp_path: Path, key: str, frames: int, channels: int, width: int, loudness: int, digest: str
 ) -> None:
     assert old_output(tmp_path, key, frames, channels, width, loudness) == digest
+
+
+def test_a_message_in_memory_is_found_also_when_it_is_damaged() -> None:
+    from audiosteg.algorithms.lsb import LSB
+    from audiosteg.core.stego_file import finds_message
+    from audiosteg.core.wav_io import AudioData
+
+    def frames(header: bytes) -> bytearray:
+        bits = [int(digit) for byte in header for digit in f"{byte:08b}"]
+        return bytearray(bits + [0] * 100)
+
+    assert finds_message(AudioData(1, 1, 8000, frames(b"ASTG\x01\x00\x00\x00\x00\x02")), LSB)
+    assert finds_message(AudioData(1, 1, 8000, frames(b"ASTG\x09\x00\x00\x00\x00\x02")), LSB)
+    assert not finds_message(AudioData(1, 1, 8000, frames(b"NOPE\x01\x00\x00\x00\x00\x02")), LSB)

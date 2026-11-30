@@ -2,8 +2,8 @@
 
 import pytest
 
+from audiosteg.algorithms.detection import PASSPHRASE_ONLY
 from audiosteg.algorithms.registry import ALGORITHMS
-from audiosteg.cli.commands.reveal import KEYED_ALGORITHM
 from audiosteg.cli.guided import explain_form, hide_form, reveal_form
 from audiosteg.cli.guided.labels import algorithm_choice, algorithm_label, explain_choice
 
@@ -69,6 +69,6 @@ def test_every_answered_line_fits_in_80_columns(
     lines = [
         *(f"? {hide_form.ALGORITHM_QUESTION} {algorithm_choice(key).title}" for key in ALGORITHMS),
         *(f"? {explain_form.ALGORITHM_QUESTION} {explain_choice(key).title}" for key in ALGORITHMS),
-        f"? {reveal_form.UNDETECTED_QUESTION} {algorithm_choice(KEYED_ALGORITHM).title}",
+        *(f"? {reveal_form.UNDETECTED_QUESTION} {algorithm_choice(key).title}" for key in PASSPHRASE_ONLY),
     ]
     assert {line: len(line) for line in lines if len(line) > 80} == {}

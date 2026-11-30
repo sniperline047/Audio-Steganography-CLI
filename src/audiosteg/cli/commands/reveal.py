@@ -4,10 +4,10 @@ import argparse
 from dataclasses import dataclass
 
 from audiosteg.algorithms.detection import (
-    PASSPHRASE_ONLY,
     decode,
     decode_with_passphrase,
     detect,
+    passphrase_only_here,
     undetectable_here,
 )
 from audiosteg.algorithms.registry import ALGORITHMS, reading_key
@@ -28,7 +28,6 @@ EXAMPLES = """examples:
   audiosteg reveal song.stego.wav > message.txt
   audiosteg reveal song.stego.wav --passphrase_file key.txt
 """
-KEYED_ALGORITHM = next(key for key, known in ALGORITHMS.items() if known.keyed)
 
 
 def join_words(words: tuple[str, ...], last: str = "and") -> str:
@@ -38,7 +37,9 @@ def join_words(words: tuple[str, ...], last: str = "and") -> str:
     return f"{', '.join(words[:-1])}, {last} {words[-1]}"
 
 
-PASSPHRASE_WORDS = join_words(PASSPHRASE_ONLY, "or")
+def passphrase_words() -> str:
+    """Return the names of the algorithms whose messages only a passphrase finds here, as in a sentence."""
+    return join_words(passphrase_only_here(), "or")
 
 
 def not_checked(keys: tuple[str, ...]) -> list[str]:
@@ -87,7 +88,7 @@ def find_message(file: str, algorithm: str | None = None, has_passphrase: bool =
     if detected is None:
         error = NoMessageError("No hidden message was found.")
         error.add_note(NO_MESSAGE_HINT)
-        error.add_note(f"If it was hidden with {PASSPHRASE_WORDS}, add -p and the passphrase that hid it.")
+        error.add_note(f"If it was hidden with {passphrase_words()}, add -p and the passphrase that hid it.")
         for sentence in not_checked(undetectable_here()):
             error.add_note(sentence)
         raise error
@@ -110,8 +111,8 @@ def add_keyed_hint(error: Exception, hidden: HiddenMessage) -> None:
     """Say how to read a keyed message in a file that also holds one in its sound."""
     if hidden.algorithm is not None and isinstance(ALGORITHMS[hidden.algorithm], SignalAlgorithm):
         error.add_note(
-            f"If you expect a message of {KEYED_ALGORITHM}, which this file can hold too, "
-            f"add -a {KEYED_ALGORITHM}."
+            f"If you expect a message of {passphrase_words()}, which this file can hold too, "
+            f"add {join_words(tuple(f'-a {key}' for key in passphrase_only_here()), 'or')}."
         )
 
 

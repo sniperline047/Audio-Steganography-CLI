@@ -2,13 +2,13 @@
 
 from questionary import Choice
 
-from audiosteg.algorithms.detection import PASSPHRASE_ONLY, undetectable_here
+from audiosteg.algorithms.detection import passphrase_only_here, undetectable_here
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands.reveal import (
-    PASSPHRASE_WORDS,
     HiddenMessage,
     find_message,
     not_checked,
+    passphrase_words,
     read_message,
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
@@ -54,13 +54,13 @@ class RevealForm:
         """Ask how a message may be hidden if none was detected."""
         if self.detected:
             return False
-        maybe = f"No message was detected. {PASSPHRASE_WORDS} may have made this file with a passphrase."
+        maybe = f"No message was detected. {passphrase_words()} may have made this file with a passphrase."
         self.prompter.view.note(" ".join([maybe, *not_checked(undetectable_here())]))
         key = self.prompter.choose(
             UNDETECTED_QUESTION,
             [
                 Choice("Not sure: choose another file", value=ANOTHER_FILE),
-                *(algorithm_choice(key) for key in PASSPHRASE_ONLY),
+                *(algorithm_choice(key) for key in passphrase_only_here()),
             ],
         )
         if key == ANOTHER_FILE:
@@ -94,7 +94,9 @@ class RevealForm:
 
     def ask_other_message(self) -> None:
         """Ask whether the passphrase is meant for a message that only it finds, which can be there too."""
-        others = [Choice(f"Look for a message of {key} in this file", value=key) for key in PASSPHRASE_ONLY]
+        others = [
+            Choice(f"Look for a message of {key} in this file", value=key) for key in passphrase_only_here()
+        ]
         key = self.prompter.choose("What next?", [Choice(TRY_ANOTHER, value=""), *others])
         if key:
             self.hidden, self.detected = find_message(self.file, algorithm=key, has_passphrase=True), False
