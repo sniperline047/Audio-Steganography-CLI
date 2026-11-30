@@ -142,7 +142,7 @@ To see every number, add --details. To listen, add --play.
 | `--width COLUMNS` | The width of the waveforms, from 20 to 500. A terminal never gets more than fits. |
 | `--play [WHAT]` | Listen to `original`, `encoded`, or `difference`. Without a value, all three in this order. |
 | `--gain N` | Amplify the difference `N` times (1 or more). The default is as much as is safe. |
-| `--save_difference FILE` | Write the amplified difference to a WAV file, or a FLAC or AIFF file if `FILE` ends in `.flac` or `.aiff` |
+| `--save_difference FILE` | Write the amplified difference to a WAV file, or a FLAC or AIFF file if `FILE` ends in `.flac` or `.aiff`. MP3 and other lossy formats are refused. |
 | `--force` | Replace an existing difference file |
 
 `--play` never takes a file name as its value. For files named `original`, `encoded`, or `difference` after it, write `./original`.
@@ -436,7 +436,7 @@ The JSON document has `ok` and `command`, and:
 | `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo`, `spread_spectrum`, and `phase` do) |
 | `reveal` | `file`, `algorithm`, `encrypted`, `message` |
 | `verify` | `file`, `algorithm`, `encrypted`, `exact_match`, `percentage`, `expected_length`, `found_length` |
-| `inspect` | `file`, `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), `at_most` (if it is `true`, the sound decides how much really fits), and `empty_only` (`true` if `plain` is 0 but an empty plain message may still fit, for `echo`, `spread_spectrum`, and `phase`)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
+| `inspect` | `file`, `format` (`WAV`, `FLAC`, `AIFF`, `AIFF-C`, or `MP3`), `name_problem` (such as `the name ends in .wav` for a FLAC file, or `null`), `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), `at_most` (if it is `true`, the sound decides how much really fits), and `empty_only` (`true` if `plain` is 0 but an empty plain message may still fit, for `echo`, `spread_spectrum`, and `phase`)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
 | `compare` | `original`, `encoded`, `first_frame`, `frames`, `total_frames`, `identical`, `quality`, the numbers below, `difference` (`file`, which is absolute, `gain`, and `capped`, or `null`) |
 | `explain` | Without a name, like `algorithms`. With one, `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like`, `frames_per_bit`, `letter`, `utf_8`, `file`, `first_frame`, `silent`, `how`, `demo_seed`, `samples`, `groups`, `read_back`, `largest_possible_change`, `strengths`, `weaknesses`. For `echo` also `delays`, `level`, `gain`, `blocks`. For `spread_spectrum` also `level`, `gain`, `blocks`, `chips`, `matches`. For `phase` also `level`, `gain`, `blocks`, `bins` |
 | `algorithms` | `algorithms`: a list of `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like` (the algorithm that its messages are reported as, or `null`), and `frames_per_bit` (`null` unless whole blocks of sound carry the bits) |
@@ -496,13 +496,13 @@ The numbered menu of earlier versions is gone, so scripts that typed its numbers
 
 ## Audio files
 
-The format of a file is told by its first bytes, not its name, so a FLAC file named `song.wav` is read as FLAC. `inspect` then says so: `Format: 16-bit FLAC (the name ends in .wav)`. The end of the output name chooses the format of a new file.
+The format of a file is told by its first bytes, not its name, so a FLAC file named `song.wav` is read as FLAC. `inspect` then says so: `Format: 16-bit FLAC (the name ends in .wav)`. The end of the output name chooses the format of a new file. A file of no supported format is refused by what it is, such as `The input is an Ogg file (such as Vorbis or Opus), which is not supported.`
 
 | Format | Read | Written | Needs |
 | --- | --- | --- | --- |
 | WAV | Uncompressed integer PCM, 8, 16, 24, or 32-bit | Yes | Nothing |
 | FLAC | 8, 16, or 24-bit | Yes, up to 24-bit, 8 channels, and 655,350 Hz | `[formats]` |
-| AIFF and AIFF-C | Integer PCM, 8, 16, 24, or 32-bit, in either byte order | Yes, as plain AIFF, up to 32,767 channels and 1,073,741,823 Hz | `[formats]` |
+| AIFF and AIFF-C | Integer PCM, 8, 16, 24, or 32-bit, in either byte order | Yes, as plain AIFF (also for a name that ends in `.aifc`), up to 32,767 channels and 1,073,741,823 Hz | `[formats]` |
 | MP3 | Yes, decoded to 16-bit | Never | `[formats]` |
 
 - WAV: the limit for encoding is 1 GiB. Streamed files with no stated audio size and files with padded samples are not supported. A truncated file (shorter than its header says) cannot be used for encoding; it can still be decoded if the whole message is there. Some PCM files use the "extensible" WAV header. Python 3.11 cannot read that header; Python 3.12 and newer can.
@@ -513,4 +513,4 @@ The format of a file is told by its first bytes, not its name, so a FLAC file na
 - Floating point samples, μ-law, A-law, and other compressed kinds of WAV or AIFF are not supported.
 - The limit of 1 GiB holds for every file. A FLAC or MP3 file may hold at most 512 MiB of decoded sound, which is about 50 minutes of CD audio or 30 minutes of 48 kHz 24-bit stereo, and an AIFF file 1 GiB. The length is checked before anything is decoded, and again while an MP3 file is decoded, as MP3 files often only estimate it. A decoded file takes about as much memory as its decoded sound.
 - Only the sound is copied. Tags and other metadata, such as a title or cover art, are not copied to the new file.
-- Without `[formats]`, a FLAC, AIFF, or MP3 file is refused with `FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"`. WAV files still work.
+- Without `[formats]`, a FLAC, AIFF, or MP3 file is refused with `FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"`. So is a FLAC or AIFF output, before the message is asked for, as such a file could not be read back. WAV files still work.
