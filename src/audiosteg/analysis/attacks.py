@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 DEFAULT_SEED = 7
 FILTER_ORDER = 4
+FILTER_RINGING = 50
 ECHO_LEVEL = 0.3
 REVERB_MIX = 0.25
 REVERB_DECAY = 6.9
@@ -115,7 +116,8 @@ def keep_bits(change: Change, bits: float) -> Numbers:
     stored_bits = 8 * change.sample_width
     if bits >= stored_bits:
         raise UnsuitableAudioError(
-            f"The samples have only {stored_bits} bits, so bits must be fewer than {stored_bits}."
+            f"These samples have {stored_bits} bits, so keeping {bits:g} would change nothing. "
+            f"Choose fewer than {stored_bits}."
         )
     step = 2 ** (stored_bits - int(bits))
     kept: Numbers = np.rint(change.numbers / step) * step
@@ -135,15 +137,21 @@ def stretch(numbers: Numbers, frames: int) -> Numbers:
 
 
 def resample(change: Change, rate: float) -> Numbers:
-    """Convert the sound to another frame rate, store it, and convert it back."""
+    """
+    Convert the sound to another frame rate, store it, and convert it back, as a brick-wall resampler.
+
+    The sound is mirrored at both ends first, so that its end does not wrap around into its start.
+    """
     np = load_numpy()
     frames = len(change.numbers)
     if frames == 0:
         return change.numbers
-    middle = max(round(frames * rate / change.frame_rate), 1)
+    mirrored = np.concatenate([change.numbers[::-1], change.numbers, change.numbers[::-1]])
+    middle = max(round(len(mirrored) * rate / change.frame_rate), 1)
     limit = largest_number(change.sample_width)
-    stored = np.clip(np.rint(stretch(change.numbers, middle)), -limit - 1, limit)
-    return stretch(stored, frames)
+    stored = np.clip(np.rint(stretch(mirrored, middle)), -limit - 1, limit)
+    back: Numbers = stretch(stored, len(mirrored))[frames : 2 * frames]
+    return back
 
 
 def cut_start(change: Change, seconds: float) -> Numbers:
@@ -173,19 +181,31 @@ def shift(change: Change, milliseconds: float) -> Numbers:
 
 
 def filter_sound(change: Change, cutoff: float, high: bool) -> Numbers:
-    """Weaken low or high frequencies smoothly, without moving anything in time."""
+    """
+    Weaken low or high frequencies with a causal fourth-order Butterworth filter, as hardware would.
+
+    The filter is the analog one moved to these samples by the bilinear transform. Its frequency response
+    is applied with zero padding long enough for its impulse response to die out, which gives the same
+    result as running the recursive filter sample by sample.
+    """
     np = load_numpy()
-    if cutoff >= change.frame_rate / 2:
+    rate = change.frame_rate
+    if cutoff >= rate / 2:
         raise UnsuitableAudioError(
-            f"At {change.frame_rate:,} Hz, a sound has no frequencies above {change.frame_rate // 2:,} Hz, "
+            f"At {rate:,} Hz, a sound has no frequencies above {rate // 2:,} Hz, "
             "so the frequency must be lower."
         )
     frames = len(change.numbers)
-    size = 1 << max(frames - 1, 1).bit_length() + 1
-    frequencies = np.fft.rfftfreq(size, 1 / change.frame_rate)
-    frequencies[0] = cutoff / 1e6
-    ratio = cutoff / frequencies if high else frequencies / cutoff
-    response = 1 / np.sqrt(1 + ratio ** (2 * FILTER_ORDER))
+    ringing = round(FILTER_RINGING * rate / cutoff)
+    size = 1 << max(frames + ringing - 1, 1).bit_length()
+    angles = 2 * np.pi * np.fft.rfftfreq(size)
+    analog = 2j * rate * np.tan(np.minimum(angles, np.pi * (1 - 1e-9)) / 2)
+    edge = 2 * rate * np.tan(np.pi * cutoff / rate)
+    poles = np.exp(1j * np.pi * (2 * np.arange(1, FILTER_ORDER + 1) + FILTER_ORDER - 1) / (2 * FILTER_ORDER))
+    scaled = edge / np.where(analog == 0, 1, analog) if high else analog / edge
+    response = 1 / np.prod(scaled[:, None] - poles[None, :], axis=1)
+    if high:
+        response[0] = 0
     spectrum = np.fft.rfft(change.numbers, size, axis=0) * response[:, None]
     filtered: Numbers = np.fft.irfft(spectrum, size, axis=0)[:frames]
     return filtered
@@ -250,9 +270,9 @@ ATTACKS = {
             30,
             -20,
             120,
-            "Add random hiss, this many dB quieter than the sound (SNR).",
-            "Noise changes the lowest bits at random, so every lsb message is lost. The sound methods spread "
-            "each bit over thousands of samples, so faint noise averages away.",
+            "Add hiss this many dB below the average power of the file.",
+            "Noise changes the lowest bits at random, so every lsb message is lost. echo and spread_spectrum "
+            "spread each bit over 1,024 frames and phase over 256, so faint noise averages away.",
             noise,
         ),
         Attack(
@@ -263,7 +283,7 @@ ATTACKS = {
             60,
             "Louder (+) or quieter (-). Too loud is cut off (clipping).",
             "A new volume rewrites the lowest bit of nearly every sample, so lsb messages are lost. The "
-            "sound methods read a pattern, not a level, so louder or quieter does not matter to them.",
+            "sound methods read a pattern, not a level, so louder or quieter rarely matters to them.",
             gain,
             signed=True,
         ),
@@ -273,7 +293,7 @@ ATTACKS = {
             8,
             1,
             31,
-            "Keep only this many bits of every sample, as in a smaller file.",
+            "Round each sample to this many bits (no dither; peaks may clip).",
             "Fewer bits set the lowest bits to zero, so lsb messages are lost. The sound methods survive "
             "until the rounding is as loud as their own change.",
             keep_bits,
@@ -285,8 +305,9 @@ ATTACKS = {
             1000,
             384_000,
             "Convert to another frame rate and back (default: half the rate).",
-            "A lower rate cannot hold high frequencies, and the way back rounds every sample, so lsb is "
-            "lost. spread_spectrum and phase keep their bits low enough to survive half the rate.",
+            "The way back rounds every sample, so lsb is lost. phase uses only 2.8 to 5.3 kHz, which half "
+            "the rate keeps; spread_spectrum loses the top half of its pattern but usually reads the bottom "
+            "half. echo hiding was lost on every sound measured.",
             resample,
         ),
         Attack(
@@ -327,8 +348,9 @@ ATTACKS = {
             20,
             200_000,
             "Weaken the frequencies above this one, like an old telephone.",
-            "It changes every sample, so lsb is lost. spread_spectrum and phase hide bits in high "
-            "frequencies too, so they are usually lost; echo hiding often survives.",
+            "A real filter delays and turns each frequency a little, which acts like a tiny shift, so "
+            "spread_spectrum and phase read their patterns in the wrong place and are lost, even at 8 kHz. "
+            "echo hiding sometimes survives. lsb is lost to any change of every sample.",
             low_pass,
         ),
         Attack(
@@ -338,8 +360,8 @@ ATTACKS = {
             20,
             200_000,
             "Weaken the frequencies below this one, like a small speaker.",
-            "It changes every sample, so lsb is lost. The sound methods carry little in the deep bass, so "
-            "they usually survive.",
+            "It changes every sample, so lsb is lost. Far above the cutoff the delay is tiny, so echo and "
+            "spread_spectrum usually survive; phase is often damaged or lost by the small turn that is left.",
             high_pass,
         ),
         Attack(
@@ -382,8 +404,9 @@ ATTACKS = {
             -100,
             100,
             "Add this share of the loudest sample to every sample.",
-            "Adding an even number keeps the lowest bit (1% of 16-bit sound is 328), so lsb survives, but a "
-            "higher bit changes for lsb_4. The sound methods ignore a constant.",
+            "Adding an even number keeps the lowest bit (1% of 16-bit sound is 328; of 8-bit sound, 1, "
+            "which is odd), so lsb survives, but a higher bit changes for lsb_4. The sound methods ignore "
+            "a constant.",
             dc_offset,
             signed=True,
         ),

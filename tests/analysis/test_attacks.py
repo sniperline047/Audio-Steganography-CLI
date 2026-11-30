@@ -132,7 +132,9 @@ def test_bits_keeps_only_the_highest_bits(width: int, kept: int, expected: list[
 
 
 def test_bits_must_be_fewer_than_those_of_the_samples() -> None:
-    with pytest.raises(UnsuitableAudioError, match="only 8 bits, so bits must be fewer than 8"):
+    with pytest.raises(
+        UnsuitableAudioError, match="have 8 bits, so keeping 8 would change nothing. Choose fewer"
+    ):
         attacked([1, 2], "bits:8", width=1)
 
 
@@ -140,10 +142,15 @@ def test_a_round_trip_to_half_the_rate_removes_high_frequencies_only() -> None:
     low, high = tone(500), tone(3000)
     assert loudness(attacked(high, "resample")) < 0.02 * loudness(high)
     kept = attacked(low, "resample")
-    assert max(abs(new - old) for new, old in zip(kept, low, strict=True)) <= 2
+    assert max(abs(new - old) for new, old in zip(kept[800:-800], low[800:-800], strict=True)) <= 2
     upsampled = attacked(low, "resample:48000Hz")
     assert len(upsampled) == len(low)
-    assert max(abs(new - old) for new, old in zip(upsampled, low, strict=True)) <= 1
+    assert max(abs(new - old) for new, old in zip(upsampled[800:-800], low[800:-800], strict=True)) <= 1
+
+
+def test_the_end_of_a_resampled_sound_does_not_wrap_into_its_start() -> None:
+    values = [0] * 4000 + [20000] * 4000
+    assert max(map(abs, attacked(values, "resample")[:100])) <= 2
 
 
 def test_an_empty_sound_survives_every_attack_that_keeps_its_length() -> None:
@@ -216,3 +223,11 @@ def test_attacks_apply_in_their_order_each_to_a_stored_result() -> None:
     assert values_of(clipped) == [16422]
     quiet = damage(audio_of([30000]), [parse_spell("gain:-6dB"), parse_spell("gain:+6dB")])
     assert values_of(quiet) == [30001]
+
+
+@pytest.mark.parametrize("text", ["low_pass:1000Hz", "high_pass:300Hz"])
+def test_filters_are_causal(text: str) -> None:
+    impulse = [0] * 100 + [30000] + [0] * 7899
+    response = attacked(impulse, text)
+    assert response[:100] == [0] * 100
+    assert any(response[101:200])
