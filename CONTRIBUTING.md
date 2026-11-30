@@ -47,13 +47,16 @@ Audio-Steganography-CLI/
 │   │   ├── lsb_keyed.py    Scattered by a passphrase
 │   │   ├── lsb_matching.py Whole samples by +1 or -1
 │   │   ├── lsb_parity.py   One bit per 8 samples
-│   │   └── registry.py     The names of the algorithms
+│   │   ├── phase.py        Turned phases in blocks of sound
+│   │   ├── registry.py     The names of the algorithms
+│   │   └── spread_spectrum.py Faint patterns in blocks of sound
 │   ├── analysis/
 │   │   ├── difference.py   The amplified difference
 │   │   ├── echo_walkthrough.py One character as echoes
 │   │   ├── inspection.py   What a file is and holds
 │   │   ├── quality.py      The metrics
 │   │   ├── samples.py      Samples as numbers, block by block
+│   │   ├── signal_walkthrough.py One character as patterns or phases
 │   │   ├── walkthrough.py  One character in real samples
 │   │   └── waveform.py     The numbers behind a waveform
 │   ├── cli/
@@ -75,6 +78,7 @@ Audio-Steganography-CLI/
 │   │   ├── player.py       Playing sound
 │   │   ├── questions.py    Questions of the commands
 │   │   ├── results.py      What the commands found or did
+│   │   ├── signal_view.py  Text and JSON of explain spread_spectrum and phase
 │   │   ├── views.py        Text and JSON output
 │   │   └── waveform_view.py Drawing a waveform
 │   ├── core/
@@ -88,6 +92,7 @@ Audio-Steganography-CLI/
 │   │   ├── scatter.py      A random order of numbers
 │   │   ├── signal_algorithm.py The SignalAlgorithm type
 │   │   ├── signal_file.py  Hiding and reading in blocks of sound
+│   │   ├── signal_keyed.py Blocks whose patterns a passphrase decides
 │   │   ├── signal_samples.py Samples as numbers with NumPy
 │   │   ├── stego_file.py   Hiding and reading with one algorithm
 │   │   └── wav_io.py       WAV reading and writing
@@ -177,10 +182,12 @@ An algorithm that has to see the sound as numbers is a subclass of `SignalAlgori
 
 - `prepare(first_frame, frames, bits)` returns what all channels of a piece have in common, such as how loud each echo is.
 - `make_change(sound, shared)` gets one channel as floating point numbers, with `history_frames` earlier frames at its start, and the result of `prepare`. It returns what to add to every frame after them. The engine calls both with a few whole blocks at a time, multiplies the result by the level, and takes care of loud sounds. Their results must depend only on the arguments, because they are called twice for each piece.
-- `find_signs(blocks)` gets one row for each block, with all channels added together, and returns two numbers for each: how much it looks like a hidden 0 and like a hidden 1.
+- `change(sound, shared, level)` does the multiplying. Override it when the level is not a factor, such as the margin of `phase`, or the smallest change of `spread_spectrum`.
+- `find_signs(blocks, first_block)` gets one row for each block, with all channels added together, and the number of the first block in the file. It returns two numbers for each: how much it looks like a hidden 0 and like a hidden 1.
 - `block_frames` is how many frames carry a bit, `tail_frames` how many change after the last block, and `levels` are the strengths to try, the weakest first.
-- `earlier` names the algorithms that are detected before it.
+- `earlier` names the algorithms that are detected before it. Old markers of the ones for samples are hidden, and a file in which one for blocks still finds a message is refused.
+- `pattern_from_passphrase`, `with_pattern(key)`, `prefix_size`, and `stored_size` let a passphrase decide the patterns, as in `spread_spectrum.py` and `core/signal_keyed.py`.
 
-`echo.py` is an example. Only such a module may use NumPy, and only through `load_numpy()` inside a function, so that everything else works without it. `explain` needs its own walkthrough and view, like `echo_walkthrough.py` and `echo_view.py`, and one branch in `cli/commands/explain.py`.
+`echo.py` is an example, and `spread_spectrum.py` and `phase.py` are two more. Only such a module may use NumPy, and only through `load_numpy()` inside a function, so that everything else works without it. `explain` needs its own walkthrough and view, like `echo_walkthrough.py` and `echo_view.py` or `signal_walkthrough.py` and `signal_view.py`, and one branch in `cli/commands/explain.py`.
 
 Detection tries the algorithms in order and stops at the first message. If the input audio already holds a message from an algorithm earlier in the list, that old message can be found instead of the new one. To avoid this, pass the algorithm to `decode`, or use `-a`.

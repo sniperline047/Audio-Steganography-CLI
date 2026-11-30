@@ -76,7 +76,7 @@ On Windows, use `py -m venv .venv` and `.venv\Scripts\activate` for the first tw
 <details>
 <summary><b>Good to know</b></summary>
 
-- `".[crypto,signal]"` adds the `echo` algorithm too, through [NumPy](https://numpy.org/). Everything else works without it.
+- `".[crypto,signal]"` adds the `echo`, `spread_spectrum`, and `phase` algorithms too, through [NumPy](https://numpy.org/). Everything else works without it.
 - `[crypto]` adds encryption through the [cryptography](https://cryptography.io/) library. If it won't install, for example on a Mac with an Intel processor, use `.` instead of `".[crypto]"`. Everything except passphrases still works.
 - To try it without installing, from the project folder: `uv run --extra crypto audiosteg`.
 - With pip, `python -m audiosteg` does the same as `audiosteg`.
@@ -120,7 +120,7 @@ To see the cassette on the welcome screen, use a terminal with 24-bit colour and
 
 Know what you want? Skip the menu. Each command does one job and exits.
 
-`sample` is a tune that comes with the project. There's a longer one too, `sample_long`, made for the `echo` algorithm. Use your own `.wav` file in their place whenever you like.
+`sample` is a tune that comes with the project. There's a longer one too, `sample_long`, made for the algorithms that hide in the sound itself: `echo`, `spread_spectrum`, and `phase`. Use your own `.wav` file in their place whenever you like.
 
 ### 1. Hide a message
 
@@ -181,6 +181,8 @@ Room with lsb_matching: 23,586 bytes, or 23,546 encrypted
 Room with lsb_parity: 2,936 bytes, or 2,896 encrypted
 Room with lsb_keyed: 23,546 bytes, always encrypted
 Room with echo: none, the sound is too short
+Room with spread_spectrum: none, the sound is too short
+Room with phase: none, the sound is too short
 Hidden message: lsb, not encrypted, 41 bytes
 Only the header of the message was read, so damage further on is not detected. A message hidden with lsb_matching looks the same as one hidden with lsb.
 ```
@@ -223,6 +225,15 @@ I solemnly swear that I am up to no good.
 
 One honest warning: unlike the others, this echo can be heard, and `compare sample_long echo_map.wav` calls the copy Poor.
 
+Two more ways to hide in the sound itself. `spread_spectrum` whispers each bit as faint noise that only the right pattern finds, and `phase` nudges where some of the sound's waves start, which holds four times as much:
+
+```bash
+audiosteg hide sample_long -a spread_spectrum -m "Mischief managed." -o whisper_map.wav
+audiosteg hide sample_long -a phase -m "Messrs Moony, Wormtail, Padfoot, and Prongs are proud to present the Marauder's Map." -o phase_map.wav
+```
+
+`reveal` finds both on its own. Add `-p` to `spread_spectrum`, and even the pattern comes from your passphrase, so `inspect` can't find the map. Honest again: nobody has listened closely. By the numbers, the whisper is much quieter than the echo, but it is still a soft hiss, and `phase` changes about as much as the echo does.
+
 > [!TIP]
 > Share the file as a WAV. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes the map clean.
 
@@ -263,6 +274,8 @@ These are the ones you'll use most. Add `--help` to any command to see them all,
 | `lsb_parity` | Hides 1 bit in each group of 8 samples | Short messages, with the changes spread out |
 | `lsb_keyed` | Encrypts the message and scatters its bits with your passphrase | A map that `inspect` can't even find. Add `-p` to read it. |
 | `echo` | Hides 1 bit in each block of 1,024 frames, as a short echo you can hear | Seeing how sound itself can carry a message. Very little room; needs `[signal]` and uses `sample_long`, the longer tune. |
+| `spread_spectrum` | Hides 1 bit in each block of 1,024 frames, as faint noise that only its pattern finds | A much quieter change than `echo`, as a soft hiss. With `-p`, a map that `inspect` can't find. Same little room; needs `[signal]`. |
+| `phase` | Hides 1 bit in each block of 256 frames, by turning where some waves start | Four times the room of `echo`, but about as audible. Fails on silence; needs `[signal]`. |
 
 ## Explain mode
 
