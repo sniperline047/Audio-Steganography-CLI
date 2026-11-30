@@ -5,17 +5,18 @@ import argparse
 from questionary import Choice
 
 from audiosteg.algorithms.detection import passphrase_only_here
-from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, parse_spell
+from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, damage, parse_spell
 from audiosteg.cli.commands.attack import default_output
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, check_output, find_input
-from audiosteg.cli.commands.reveal import find_message, passphrase_words
+from audiosteg.cli.commands.reveal import find_message, passphrase_words, read_message
 from audiosteg.cli.guided.equivalent import command_line, option_safe, path_word
 from audiosteg.cli.guided.inspect_form import SAMPLE_HELP
 from audiosteg.cli.guided.labels import can_encrypt
 from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.views import display_path
 from audiosteg.core import crypto
-from audiosteg.errors import NoMessageError
+from audiosteg.core.wav_io import read_audio
+from audiosteg.errors import NoMessageError, UnsuitableAudioError
 from audiosteg.utils.text import escape_text
 
 ONE_FILE, TABLE = "file", "table"
@@ -91,7 +92,10 @@ class AttackForm:
         elif not hidden.encrypted:
             return False
         crypto.check_available()
-        self.passphrase = self.prompter.hidden("Passphrase")
+        passphrase = self.prompter.hidden("Passphrase")
+        file = find_input(self.input_word)
+        read_message(hidden or find_message(file, has_passphrase=True), passphrase)
+        self.passphrase = passphrase
         return True
 
     def ask_attack(self) -> bool:
@@ -114,7 +118,13 @@ class AttackForm:
         value = self.prompter.text(f"How much, in {VALUE_UNITS[attack.unit]}{hint}", default).strip()
         has_unit = any(character.isalpha() or character == "%" for character in value)
         written = value if has_unit or attack.unit == "bits" else f"{value}{attack.unit}"
-        self.spell = parse_spell(f"{attack.name}:{written}" if value else attack.name)
+        spell = parse_spell(f"{attack.name}:{written}" if value else attack.name)
+        try:
+            damage(read_audio(find_input(self.input_word)), [spell])
+        except UnsuitableAudioError as error:
+            error.add_note("Choose another value.")
+            raise
+        self.spell = spell
         return True
 
     def ask_output(self) -> bool:

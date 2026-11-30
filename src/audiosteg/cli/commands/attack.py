@@ -4,7 +4,7 @@ import argparse
 import tempfile
 from dataclasses import dataclass
 
-from audiosteg.algorithms.detection import passphrase_only_here
+from audiosteg.algorithms.detection import PASSPHRASE_ONLY, can_search, passphrase_only_here
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, damage, parse_spell
 from audiosteg.analysis.robustness import (
@@ -36,7 +36,7 @@ from audiosteg.core import crypto
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.audio_format import WAV, copy_name, detect_format
 from audiosteg.core.signal_algorithm import SignalAlgorithm, has_numpy
-from audiosteg.core.stego_file import read_header
+from audiosteg.core.stego_file import has_passphrase_pattern, message_fits, read_header
 from audiosteg.core.wav_io import AudioData, measure_input, read_audio, write_audio
 from audiosteg.errors import (
     MissingLibraryError,
@@ -54,7 +54,12 @@ EXAMPLES = """examples:
   audiosteg attack sample_long --table -a phase --with low_pass:4000Hz
 """
 OATH = "I solemnly swear that I am up to no good."
-UNCHECKED = "unchecked"
+UNCHECKED, UNKNOWN = "unchecked", "unknown"
+KEYED_HINT = (
+    "A message of {words} cannot be checked without its passphrase. Add -p or --passphrase_file to check one."
+)
+CRYPTO_INSTALL = 'they need the encryption library. To install it, run: pip install ".[crypto]"'
+CRYPTO_HINT = "A message of {words} cannot be checked here: " + CRYPTO_INSTALL
 LIMIT = 1 << 20
 NEEDS_NUMPY = (
     'The attack command needs an optional library (NumPy). To install it, run: pip install ".[signal]"'
@@ -67,8 +72,11 @@ class AttackResult:
     A damaged copy was written, and its message was read again.
 
     :param algorithm: The algorithm of the message that was found before, or None
-    :param outcome: exact, damaged, not_found, or unchecked, or None if there was no message before
+    :param encrypted: Whether that message is encrypted, or None if nobody can tell without the passphrase
+    :param outcome: exact, damaged, wrong, not_found, unchecked, or unknown (a message that only a
+        passphrase finds, and no passphrase), or None if there was no message before
     :param wrong_bits: The share of hidden bits that changed, or None where it cannot be measured
+    :param keyed_hint: What to say about messages that only a passphrase finds, or None
     """
 
     input_file: str
@@ -76,10 +84,10 @@ class AttackResult:
     spells: tuple[str, ...]
     seed: int
     algorithm: str | None
-    encrypted: bool
+    encrypted: bool | None
     outcome: str | None
     wrong_bits: float | None
-    keyed_hint: bool = False
+    keyed_hint: str | None = None
 
 
 def check_numpy() -> None:
@@ -153,8 +161,6 @@ def read_after(
     try:
         if before is None:
             algorithm = ALGORITHMS[str(hidden.algorithm)]
-            if algorithm.keyed or not still_found(input_file, algorithm):
-                return UNCHECKED
             return UNCHECKED if still_found(output_file, algorithm) else NOT_FOUND
         copy = HiddenMessage(output_file, hidden.algorithm, hidden.encrypted)
         after = read_message(copy, passphrase).message
@@ -196,6 +202,39 @@ def damaged_audio(input_file: str, spells: list[Spell], seed: int, view: View) -
         raise
 
 
+def only_a_passphrase_finds(input_file: str, hidden: HiddenMessage) -> bool:
+    """Say whether the message may be one that only a passphrase finds, rather than one that was detected."""
+    algorithm = ALGORITHMS.get(str(hidden.algorithm))
+    return (
+        algorithm is None
+        or algorithm.keyed
+        or (has_passphrase_pattern(algorithm) and read_header(input_file, algorithm) is None)
+    )
+
+
+def can_encrypt() -> bool:
+    """Say whether this system can encrypt, which reading a message that only a passphrase finds needs."""
+    try:
+        crypto.check_available()
+    except MissingLibraryError:
+        return False
+    return True
+
+
+def keyed_hint(input_file: str) -> str | None:
+    """Say how to check a message that only a passphrase finds, if this sound could hold one."""
+    size = measure_input(input_file)
+    keys = tuple(
+        key
+        for key in PASSPHRASE_ONLY
+        if can_search(ALGORITHMS[key]) and message_fits(0, size.samples, ALGORITHMS[key], True, size.channels)
+    )
+    if not keys:
+        return None
+    hint = KEYED_HINT if can_encrypt() else CRYPTO_HINT
+    return hint.format(words=join_words(keys, "or"))
+
+
 def attack_file(
     args: argparse.Namespace, view: View, passphrase: str | None = None, asked: bool = False
 ) -> AttackResult:
@@ -220,15 +259,27 @@ def attack_file(
         passphrase = passphrases.read(view.note)
     if hidden is None or not hidden.encrypted:
         passphrase = None
+    spells = tuple(spell.label for spell in args.spells)
+    if hidden is not None and passphrase is None and only_a_passphrase_finds(input_file, hidden):
+        view.progress("Damaging a copy...")
+        damaged = damaged_audio(input_file, args.spells, args.seed, view)
+        write_audio(input_file, output_file, damaged, overwrite)
+        hint = (
+            KEYED_HINT.format(words=hidden.algorithm)
+            if can_encrypt()
+            else CRYPTO_HINT.format(words=hidden.algorithm)
+        )
+        return AttackResult(
+            input_file, output_file, spells, args.seed, hidden.algorithm, None, UNKNOWN, None, hint
+        )
     revealed = None if hidden is None else read_before(hidden, passphrase)
     if hidden is not None and revealed is not None:
         hidden = HiddenMessage(input_file, revealed.algorithm, hidden.encrypted)
     view.progress("Damaging a copy...")
     write_audio(input_file, output_file, damaged_audio(input_file, args.spells, args.seed, view), overwrite)
-    spells = tuple(spell.label for spell in args.spells)
     if hidden is None:
-        keyed_hint = not wanted and not asked and bool(passphrase_only_here())
-        return AttackResult(input_file, output_file, spells, args.seed, None, False, None, None, keyed_hint)
+        advice = None if wanted or asked or algorithm is not None else keyed_hint(input_file)
+        return AttackResult(input_file, output_file, spells, args.seed, None, False, None, None, advice)
     before = None if revealed is None else revealed.message
     outcome = read_after(input_file, output_file, hidden, passphrase, before)
     return AttackResult(
@@ -280,17 +331,21 @@ def run(args: argparse.Namespace, view: View) -> int:
     from audiosteg.cli.attack_view import show_attack, show_attack_table
 
     if args.table:
-        show_attack_table(view, attack_table(args, view), passphrase_words(args))
+        show_attack_table(view, attack_table(args, view), keyed_note(args))
     else:
         show_attack(view, attack_file(args, view))
     return 0
 
 
-def passphrase_words(args: argparse.Namespace) -> str | None:
-    """Return the algorithms that are left out of the table because there is no passphrase, as words."""
-    if passphrase_source(args).wanted:
+def keyed_note(args: argparse.Namespace, guided: bool = False) -> str | None:
+    """Say how to add the algorithms that are left out of the table because there is no passphrase."""
+    keys = passphrase_only_here()
+    if passphrase_source(args).wanted or not keys:
         return None
-    return join_words(tuple(passphrase_only_here()))
+    if not can_encrypt():
+        return f"{join_words(keys)} with a passphrase are left out: {CRYPTO_INSTALL}"
+    how = "run the command below with -p" if guided else "add -p or --passphrase_file"
+    return f"{join_words(keys)} with a passphrase are left out. To add them, {how}."
 
 
 def append_algorithm(text: str) -> str:
@@ -355,6 +410,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=file_path,
         metavar="OUTPUT",
         help="the damaged copy, FLAC or AIFF if it ends in .flac or .aiff, else WAV "
-        "(default: INPUT.damaged.wav in this folder)",
+        "(default: INPUT.damaged.wav, or .flac or .aiff for such input, in this folder)",
     )
     parser.add_argument("--force", action="store_true", help="replace an existing output file")

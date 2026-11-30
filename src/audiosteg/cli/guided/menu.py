@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from questionary import Choice
 
-from audiosteg.cli.commands.attack import attack_file, attack_table, check_numpy, passphrase_words
+from audiosteg.cli.commands.attack import attack_file, attack_table, check_numpy, keyed_note
 from audiosteg.cli.commands.compare import compare, play_sounds
 from audiosteg.cli.commands.explain import explain
 from audiosteg.cli.commands.hide import SAMPLE_WORD, hide
@@ -127,7 +127,7 @@ class Guide:
             return
         args = form.arguments()
         if args.table:
-            show_attack_table(self.view, attack_table(args, self.view), passphrase_words(args))
+            show_attack_table(self.view, attack_table(args, self.view), keyed_note(args, guided=True))
         else:
             show_attack(self.view, attack_file(args, self.view, form.passphrase, asked=True))
             self.last_output = form.output_word

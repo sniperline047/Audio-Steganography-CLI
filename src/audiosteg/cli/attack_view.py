@@ -7,7 +7,7 @@ from typing import Any
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.attacks import ATTACKS
 from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, WRONG, Cell, Column, SurvivalTable
-from audiosteg.cli.commands.attack import UNCHECKED, AttackResult
+from audiosteg.cli.commands.attack import UNCHECKED, UNKNOWN, AttackResult
 from audiosteg.cli.views import View, clean_for_json, display_path
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
@@ -21,14 +21,11 @@ AFTER = {
     WRONG: "read without an error, but the text is different, so it is not shown",
     NOT_FOUND: "not found",
     UNCHECKED: "still found, but not checked without the passphrase",
+    UNKNOWN: "unknown: only its passphrase can find it",
 }
 LEGEND = (
     "ok = read exactly, dmg = found but damaged, -- = not found, WRONG = read without an error but with "
     "other text. The number is the share of hidden bits that changed: about 50% is as good as random."
-)
-KEYED_HINT = (
-    "A message of lsb_keyed, or of spread_spectrum with a passphrase, cannot be checked without its "
-    "passphrase. Add -p or --passphrase_file to check one."
 )
 LOSSLESS_WHY = "FLAC and AIFF keep every sample, so every message survives them."
 
@@ -92,14 +89,25 @@ def show_group(view: View, table: SurvivalTable, title: str, indexes: list[int])
         view.out.spans(*spans)
 
 
-def show_attack_table(view: View, table: SurvivalTable, keyed_words: str | None) -> None:
-    """Show which messages survived which attacks, and why."""
+def article(number: int) -> str:
+    """Return a or an, as the number is read aloud: an 8, an 11, an 18, an 80, an 8,000, a 100."""
+    digits = str(number)
+    leading = digits[: len(digits) % 3 or 3]
+    return "an" if leading.startswith("8") or leading in ("11", "18") else "a"
+
+
+def show_attack_table(view: View, table: SurvivalTable, keyed_note: str | None) -> None:
+    """
+    Show which messages survived which attacks, and why.
+
+    :param keyed_note: What to say about the algorithms that are left out without a passphrase, or None
+    """
     if view.as_json:
         view.show_json("attack", True, table_fields(table))
         return
-    name = os.path.basename(table.cover)
+    name, size = os.path.basename(table.cover), table.message_length
     for line in fit(
-        f"What survives each attack: {name}, a {table.message_length}-byte message, seed {table.seed}."
+        f"What survives each attack: {name}, {article(size)} {size}-byte message, seed {table.seed}."
     ):
         view.out.line(line, "bold")
     for line in fit(LEGEND):
@@ -119,10 +127,8 @@ def show_attack_table(view: View, table: SurvivalTable, keyed_words: str | None)
     notes += [f"{row.label}: {row.problem}" for row in table.rows if row.problem is not None]
     if table.skipped:
         notes.append(f"{' and '.join(table.skipped)} need [formats], so they are left out.")
-    if keyed_words:
-        notes.append(
-            f"{keyed_words} with a passphrase are left out. Add -p or --passphrase_file to add them."
-        )
+    if keyed_note:
+        notes.append(keyed_note)
     if notes:
         view.out.line("")
     for text in notes:
@@ -133,6 +139,8 @@ def show_attack_table(view: View, table: SurvivalTable, keyed_words: str | None)
 
 def show_reasons(view: View, table: SurvivalTable) -> None:
     """Say in one short paragraph per attack why messages survive it or not."""
+    if not table.rows:
+        return
     reasons: dict[str, str] = {}
     for row in table.rows:
         name = row.label.split(":")[0].split(" ")[0]
@@ -178,7 +186,7 @@ def show_attack(view: View, result: AttackResult) -> None:
     if view.as_json:
         fields = {
             "mode": "file",
-            "input": clean_for_json(result.input_file),
+            "input": clean_for_json(os.path.abspath(result.input_file)),
             "output": clean_for_json(result.output_file),
             "attacks": list(result.spells),
             "seed": result.seed,
@@ -193,6 +201,9 @@ def show_attack(view: View, result: AttackResult) -> None:
     rows = [("Output", path), ("Attacks", ", ".join(result.spells)), ("Seed", str(result.seed))]
     if result.outcome is None:
         rows.append(("Message before", "none found"))
+    elif result.outcome == UNKNOWN:
+        rows.append(("Message before", f"{result.algorithm}, which only its passphrase can find"))
+        rows.append(("Message after", AFTER[UNKNOWN]))
     else:
         protection = "encrypted" if result.encrypted else "not encrypted"
         rows.append(("Message before", f"{result.algorithm}, {protection}"))
@@ -205,7 +216,7 @@ def show_attack(view: View, result: AttackResult) -> None:
     style = "green" if result.outcome == EXACT else "yellow"
     view.out.panel("Damaged copy written", rows, style)
     if result.keyed_hint:
-        for line in fit(KEYED_HINT):
+        for line in fit(result.keyed_hint):
             view.note(line)
-    if result.outcome is not None:
+    if result.outcome not in (None, UNKNOWN):
         view.note("To try reading it yourself, use reveal on the damaged copy.")

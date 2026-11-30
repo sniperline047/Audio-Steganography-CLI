@@ -7,7 +7,7 @@ import pytest
 
 from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, WRONG, Cell, Column, Row, SurvivalTable
 from audiosteg.cli import views as views_module
-from audiosteg.cli.attack_view import cell_text, format_share, show_attack, show_attack_table
+from audiosteg.cli.attack_view import article, cell_text, format_share, show_attack, show_attack_table
 from audiosteg.cli.commands.attack import UNCHECKED, AttackResult
 from audiosteg.cli.views import View
 
@@ -94,7 +94,7 @@ def test_the_table_is_grouped_and_explained_in_80_columns() -> None:
 @pytest.mark.usefixtures("modern_console")
 def test_the_table_says_what_a_passphrase_would_add_and_colours_its_cells() -> None:
     view, out = views(terminal=True)
-    show_attack_table(view, TABLE, "lsb_keyed and spread_spectrum")
+    show_attack_table(view, TABLE, "lsb_keyed and spread_spectrum with a passphrase are left out.")
     shown = out.getvalue()
     assert "\x1b[" in shown
     assert "lsb_keyed and spread_spectrum with a passphrase are left out." in shown
@@ -161,4 +161,13 @@ def test_a_drawn_panel() -> None:
 def test_a_table_without_rows_shows_its_notes() -> None:
     view, out = views()
     show_attack_table(view, SurvivalTable("c.wav", 3, 7, (Column("lsb"),), (), ()), None)
-    assert "Hidden in samples" not in out.getvalue() and "Why:" in out.getvalue()
+    assert "Hidden in samples" not in out.getvalue() and "Why:" not in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("number", "word"),
+    [(8, "an"), (11, "an"), (18, "an"), (80, "an"), (800, "an"), (8000, "an"), (11000, "an"), (18500, "an")]
+    + [(1, "a"), (41, "a"), (100, "a"), (110, "a"), (180, "a"), (1100, "a"), (111000, "a")],
+)
+def test_the_article_follows_how_the_number_is_read(number: int, word: str) -> None:
+    assert article(number) == word

@@ -92,7 +92,7 @@ def test_a_message_with_other_text_is_wrong_and_never_shown(
 
 @pytest.mark.needs_signal
 def test_a_round_trip_to_a_higher_rate_keeps_the_message(run: Any, hidden: Path) -> None:
-    higher = run("attack", hidden, "--with", "resample:44100Hz", "--json")
+    higher = run("attack", hidden, "--with", "resample:32000Hz", "--json")
     assert json.loads(higher.output)["outcome"] == "exact"
     halved = run("attack", hidden, "--with", "resample", "--json", "--force")
     assert json.loads(halved.output)["outcome"] == "not_found"
@@ -107,7 +107,11 @@ def test_a_file_without_a_message_is_still_damaged(run: Any, tmp_path: Path) -> 
     assert result.code == 0
     assert "Message before: none found\n" in result.output
     assert "Message after" not in result.output
-    assert "cannot be\nchecked without its passphrase. Add -p or --passphrase_file" in result.errors
+    assert "use reveal" not in result.errors
+    assert result.errors.startswith(
+        "A message of lsb_keyed cannot be checked without its passphrase. Add -p or\n"
+        "--passphrase_file to check one.\n"
+    )
     assert os.listdir(tmp_path) == ["sample.damaged.wav"]
     as_json = json.loads(run("attack", "sample", "--with", "gain", "--force", "--json").output)
     assert (as_json["algorithm"], as_json["outcome"], as_json["wrong_bits"]) == (None, None, None)
@@ -131,10 +135,8 @@ def test_a_keyed_message_is_checked_with_its_passphrase(
         None,
     )
     named = run("attack", "keyed.wav", "-a", "lsb_keyed", "--with", "cut_end:0.1s", "--force", "--json")
-    assert (json.loads(named.output)["outcome"], json.loads(named.output)["algorithm"]) == (
-        "unchecked",
-        "lsb_keyed",
-    )
+    fields = json.loads(named.output)
+    assert (fields["outcome"], fields["algorithm"], fields["encrypted"]) == ("unknown", "lsb_keyed", None)
     (tmp_path / "wrong.txt").write_text("wrong")
     refused = run("attack", "keyed.wav", "--with", "invert", "--passphrase_file", "wrong.txt", "--force")
     assert (refused.code, "No hidden message was found with this passphrase." in refused.errors) == (1, True)
@@ -375,5 +377,82 @@ def test_a_damaged_copy_is_never_lossy(run: Any, hidden: Path, tmp_path: Path) -
     result = run("attack", hidden, "--with", "invert", "-o", "song.mp3")
     assert result.code == 1
     assert result.errors.startswith("Error: This file cannot be saved as MP3.")
-    assert "hidden message" not in result.errors
+    assert "hidden message" not in result.errors and "the message" not in result.errors
     assert sorted(os.listdir(tmp_path)) == ["cover.wav", "song.wav"]
+
+
+@pytest.mark.needs_signal
+@pytest.mark.parametrize("key", ["lsb_keyed", "spread_spectrum"])
+@pytest.mark.parametrize("cover", ["silence", "lsb"])
+def test_a_message_that_only_a_passphrase_finds_is_unknown_without_it(
+    run: Any, make_samples: Callable[..., Path], hidden: Path, key: str, cover: str
+) -> None:
+    path = make_samples("silence.wav", [0] * 4000) if cover == "silence" else hidden
+    result = run("attack", path, "-a", key, "--with", "gain", "--json")
+    fields = json.loads(result.output)
+    assert (fields["algorithm"], fields["encrypted"], fields["outcome"], fields["wrong_bits"]) == (
+        key,
+        None,
+        "unknown",
+        None,
+    )
+    shown = run("attack", path, "-a", key, "--with", "gain", "--force")
+    assert f"Message before: {key}, which only its passphrase can find\n" in shown.output
+    assert "Message after: unknown: only its passphrase can find it\n" in shown.output
+    assert "can only" not in shown.errors and "use reveal" not in shown.errors
+    assert "cannot be checked without its passphrase" in shown.errors or "pip install" in shown.errors
+
+
+@pytest.mark.needs_signal
+def test_the_hint_about_passphrases_shows_only_where_it_fits(
+    run: Any, make_samples: Callable[..., Path], hidden: Path
+) -> None:
+    named = run("attack", hidden, "-a", "phase", "--with", "gain")
+    assert "passphrase" not in named.errors
+    tiny = make_samples("tiny.wav", [0])
+    assert "passphrase" not in run("attack", tiny, "--with", "gain").errors
+
+
+@pytest.mark.needs_signal
+def test_without_encryption_the_hint_says_what_to_install(run: Any, no_library: None) -> None:
+    result = run("attack", "sample", "--with", "gain")
+    assert result.errors.startswith(
+        "A message of lsb_keyed cannot be checked here: they need the encryption library."
+    )
+    assert "-p" not in result.errors
+
+
+@pytest.mark.needs_signal
+def test_paths_in_json_are_absolute(run: Any, hidden: Path, tmp_path: Path) -> None:
+    fields = json.loads(run("attack", "song.wav", "--with", "invert", "--json").output)
+    assert (fields["input"], fields["output"]) == (
+        str(tmp_path / "song.wav"),
+        str(tmp_path / "song.damaged.wav"),
+    )
+
+
+@pytest.mark.needs_signal
+def test_a_given_passphrase_is_ignored_for_a_plain_message_and_no_hint_after_asking(
+    hidden: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    from audiosteg.cli.parser import build_parser, parse
+    from audiosteg.cli.views import View
+
+    monkeypatch.chdir(tmp_path)
+    parser, commands = build_parser()
+    view = View(io.StringIO(), io.StringIO())
+    args = parse(parser, commands, ["attack", str(hidden), "--with", "invert"])
+    assert attack.attack_file(args, view, passphrase="sesame").outcome == "exact"
+    args = parse(parser, commands, ["attack", "sample", "--with", "invert", "--force"])
+    assert attack.attack_file(args, view, asked=True).keyed_hint is None
+    assert attack.attack_file(args, view).keyed_hint is not None
+
+
+@pytest.mark.needs_signal
+def test_without_encryption_the_table_says_what_to_install(run: Any, no_library: None) -> None:
+    result = run("attack", "sample", "--table", "-a", "lsb", "--with", "invert")
+    assert "with a passphrase are left out: they need the encryption library." in " ".join(
+        result.output.split()
+    )

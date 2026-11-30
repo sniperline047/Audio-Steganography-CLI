@@ -234,3 +234,49 @@ def test_without_encryption_no_passphrase_is_offered(guide: Any, no_library: Non
     assert result.code == 0
     assert "Check such a message" not in result.text
     assert re.search("Message before:? +none found", result.text)
+
+
+@pytest.mark.needs_signal
+@pytest.mark.needs_crypto
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_wrong_passphrase_and_a_bad_value_are_asked_again(
+    guide: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encode(str(make_wav()), str(tmp_path / "locked.wav"), "secret", ALGORITHMS["lsb"], passphrase="pw")
+    result = guide(
+        ATTACK,
+        (MODE, ENTER),
+        (file_question("sample"), f"locked.wav{ENTER}"),
+        ("Passphrase:", f"wrong{ENTER}"),
+        ("Passphrase:", f"pw{ENTER}"),
+        (WHICH, DOWN * 4 + ENTER),
+        ("How much, in seconds [0.5]:", f"99{ENTER}"),
+        ("How much, in seconds [0.5]:", f"0.1{ENTER}"),
+        ("Damaged copy [locked.damaged.wav]:", ENTER),
+        NO_COLOR="1",
+    )
+    assert result.code == 0
+    assert (
+        "Error: The cut is as long as the sound, so nothing would be left.\nChoose another value."
+        in result.text
+    )
+    assert commands(result.text) == [
+        "audiosteg attack locked.wav --with cut_start:0.1s -o locked.damaged.wav -p"
+    ]
+
+
+@pytest.mark.needs_signal
+def test_the_guided_table_says_how_to_add_the_passphrase_columns(
+    guide: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.analysis.robustness import SurvivalTable
+
+    monkeypatch.setattr(
+        "audiosteg.cli.guided.menu.attack_table", lambda args, view: SurvivalTable("c.wav", 41, 7, (), (), ())
+    )
+    monkeypatch.setattr("audiosteg.cli.commands.attack.can_encrypt", lambda: True)
+    result = guide(
+        ATTACK, (MODE, DOWN + ENTER), (f"Sound to hide the messages in {TUNES}", ENTER), NO_COLOR="1"
+    )
+    assert re.search(r"To add them, run\s+the\s+command\s+below\s+with\s+-p\.", result.text)
+    assert "--passphrase_file" not in result.text
