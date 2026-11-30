@@ -54,11 +54,11 @@ A message of `lsb_keyed`, or of `spread_spectrum` with a passphrase, cannot be d
 
 `sample` (4.28 s) is too short for `echo`, `spread_spectrum`, and `phase`, which the table says, so use `sample_long`. The oath fits every algorithm on `sample_long`: `echo` and `spread_spectrum` hold 86 bytes there (46 encrypted), and `phase` 396. A message too long for an algorithm leaves its column out, with the reason. An attack that cannot be used on a sound, such as `low_pass:4000Hz` at 8,000 Hz or a cut as long as the sound, leaves its row empty, with the reason. `mono` is left out for a sound with one channel. Two lossless rows, `flac` and `aiff`, save each copy as FLAC and AIFF and read it back; they need the `formats` extra and are left out without it.
 
-The guided mode has the same two choices under **Damage a copy: what spells can the map survive?** Its table always uses the oath.
+The guided mode has the same two choices under **Damage a copy: what spells can the map survive?** Its table always uses the oath. To damage a file, it asks for the passphrase of an encrypted message, and, if no message is detected, whether to check one that only a passphrase finds. A damaged copy cannot be saved as MP3 or another lossy format, which is refused with the reason.
 
 ## The attacks
 
-A value without a unit uses the unit in the table. `noise:30` and `noise:30dB` are the same, and `shift:0.5s` is `shift:500ms`.
+A value without a unit uses the unit in the table. `noise:30` and `noise:30dB` are the same, and `shift:0.5s` is `shift:500ms`. Names and units may be written in capitals, and spaces around the value are allowed. A value must be a plain number (`1e3` is refused), and `bits` a whole one. A problem with the value, such as a cut as long as the sound or a filter above the highest frequency, says to choose another value.
 
 | Attack | Unit | Default | What it does |
 | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ A value without a unit uses the unit in the table. `noise:30` and `noise:30dB` a
 | `high_pass` | Hz (or kHz) | 200 | Weakens the frequencies below this one, like a small speaker |
 | `echo` | ms (or s) | 80 | Adds one copy of the sound at 30% of its level, this much later |
 | `reverb` | s (or ms) | 0.4 | Adds many random echoes that fade away over this time, like a room |
-| `invert` | none | | Turns the sound upside down: every sample `x` becomes `-x`. Ears cannot hear it |
+| `invert` | none | | Turns the sound upside down: every sample `x` becomes `-x`, except the lowest, which has no opposite and becomes the highest. Ears cannot hear it |
 | `dc` | % | 1 | Adds this share of the loudest sample to every sample, rounded: 328 for 16-bit sound, but 1, which is odd, for 8-bit sound |
 | `mono` | none | | Mixes the channels into one; the copy has one channel |
 
@@ -81,6 +81,7 @@ How they work: every sample becomes a number where 0 is silence, as on the [Algo
 
 - `noise` measures the signal-to-noise ratio against the average power of the whole file, all channels and quiet parts included. So loud parts get a higher signal-to-noise ratio than the number says, and quiet parts a lower one; silence gets hiss too.
 - `bits` keeps fewer bits than the file has: `bits:8` on an 8-bit file would change nothing, so it is refused with that reason.
+- `mono` on a sound with one channel changes nothing, and says so. A table with only `--with mono` on such a sound is refused before anything is hidden.
 - The filters are what hardware and most editors use: a causal fourth-order Butterworth filter, made from the analog one by the bilinear transform, so the cutoff is exactly where you ask and the power there is half. It is applied through its frequency response, with enough silence added after the sound for its ringing to die out, which gives the same numbers as running it sample by sample. Like any real filter, it delays the sound a little and turns the phase of each frequency by a different amount, most near the cutoff.
 - `resample` is a brick-wall resampler: it keeps every frequency below the lower rate's limit exactly and drops the rest, rounds to whole samples at the new rate, and converts back the same way. The sound is mirrored at both ends first, so that its end does not wrap around into its start. Sharp changes ring a little, as with any brick-wall filter.
 - `reverb` is a random, fading response that starts with the sound itself.
@@ -160,7 +161,7 @@ The whole table for `sample_long` takes a few seconds; with a passphrase longer,
 
 **The `lsb` family survives almost nothing.** It lives in the lowest bits, and nearly every change to the sound rewrites them: noise, any change of volume, fewer bits, resampling, filters, and reverb all leave about half of the bits wrong, which is the same as random. It survives only:
 
-- `invert`, for `lsb`, `lsb_matching`, and `lsb_parity`: `-x` has the same lowest bit as `x`. Higher bits change, so `lsb_2` and `lsb_4` are lost.
+- `invert`, for `lsb`, `lsb_matching`, and `lsb_parity`: `-x` has the same lowest bit as `x`. Higher bits change, so `lsb_2` and `lsb_4` are lost. One sample is the exception: the lowest, -32,768 in 16-bit sound, has no opposite, so it becomes 32,767 and its lowest bit flips. A message lost only to that would need such a sample in its first few hundred.
 - `dc` with an even offset: adding 328 keeps the lowest bit, but changes a higher one, so `lsb_4` is lost. An odd offset flips the lowest bit of every sample: `dc:0.4%` (131) loses `lsb` with 100% of its bits changed, but `lsb_parity` survives it, because flipping all 8 bits of a group keeps their parity. On 8-bit sound, even `dc:1%` is odd.
 - `cut_end` and `echo:80ms`, **by luck, not strength**. A message sits at the start of the file: the oath and its container need 440 samples with `lsb`, 10 ms at 44,100 Hz. A cut at the end, or an echo that starts 80 ms in, never reaches it. `lsb_parity` needs 3,520 samples, just before the echo arrives at sample 3,528. A longer message, a longer cut, or a shorter echo would lose them. `lsb_keyed` scatters its bits over the whole file, so it is lost to both.
 

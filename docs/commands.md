@@ -434,7 +434,7 @@ audiosteg attack sample_long --table -a phase --with low_pass:4000Hz
 | `-m TEXT`, `--message_file FILE` | With `--table`, the message (default: the oath, 41 bytes) |
 | `-a`, `--algorithm` | With `--table`, only these algorithms (repeat it). Without it, the algorithm of the message, instead of detecting it |
 | `-p`, `--passphrase_file FILE` | Read an encrypted or keyed message, or with `--table` add `lsb_keyed` and `spread_spectrum` with the passphrase |
-| `--seed N` | The seed of `noise` and `reverb` (default: 7) |
+| `--seed N` | The seed of `noise` and `reverb`, and with `--table` of the random choices of `lsb_matching` and `lsb_parity` (default: 7) |
 | `-o`, `--output` | The damaged copy (default: `INPUT.damaged.wav`, or `.flac` or `.aiff` for such input, in this folder) |
 | `--force` | Replace an existing output file |
 
