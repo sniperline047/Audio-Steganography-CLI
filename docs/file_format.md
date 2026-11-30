@@ -372,6 +372,7 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 - An encrypted message cannot be changed without an error. It can still be removed, or replaced by a plain message. With a passphrase, `decode` refuses a plain message. Hiding another message in a file can destroy an earlier one, also one of `LSB_KEYED`.
 - A short or common passphrase can be guessed. Use a long one that you use nowhere else.
 - A lost passphrase cannot be recovered.
+- Two messages that only a passphrase finds can live side by side in one file, each with its own passphrase: hide with `SPREAD_SPECTRUM` first and then with `LSB_KEYED`, which changes only lowest bits. Neither is detected without its passphrase.
 - Editing, compressing, or converting the audio destroys the message.
 
 This is a learning project and has not been audited.

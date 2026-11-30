@@ -108,7 +108,7 @@ Room with lsb_parity: 2,936 bytes, or 2,896 encrypted
 Room with lsb_keyed: 23,546 bytes, always encrypted
 Room with echo: none, the sound is too short
 Room with spread_spectrum: none, the sound is too short
-Room with phase: none, the sound is too short
+Room with phase: an empty message only. Not every sound works.
 Hidden message: lsb, not encrypted, 5 bytes
 Only the header of the message was read, so damage further on is not detected. A message hidden with lsb_matching looks the same as one hidden with lsb.
 ```
@@ -220,8 +220,8 @@ Try it
 `echo` hides the character in blocks of sound. It shows the delay of each echo, and the numbers that the message is read from. The picture is the cepstrum of the block with the clearest echo, before and after. The weakest echo that gives every bit is used, or the strongest if none does, so bits can be shown as wrong. Real messages have error correction, which a single character does not. The last digits of the numbers can differ a little between computers. This is the output of `audiosteg explain echo`:
 
 ```
-Echo (1 bit per block of 1,024 frames)
-Hides 1 bit in each block as a short echo. Audible.
+Echo (1 bit per 1,024 frames)
+Hides 1 bit in each block as an echo. Audible.
 
 Step 1: turn the character into bits
 The character 'h' is 1 byte in UTF-8:
@@ -324,7 +324,7 @@ How much block 6 matches its pattern, moved by -20 to 20 frames:
   |    .. :   . :     :||  .            .   
   |:.:.||.|.|.|:|:.:|:||||:||:|:.::.:.|:|:::
                        ^0
-It matches only where it was added: moved by a single frame, the pattern looks like noise.
+It matches most where it was added. Moved by even one frame, it matches only by chance, about as much as noise does.
 The sign of the match decides the bit, from -1 to +1: above 0 means 1.
   1. before: -0.059   after: -0.087   read 0, right
   2. before: -0.064   after:  0.024   read 1, right
@@ -354,7 +354,7 @@ Try it
 `phase` explains what a phase is, turns the phases of 16 pitches of each block, and shows how far they point the way of 1 on average, before and after. This is the output of `audiosteg explain phase`:
 
 ```
-Phase (1 bit per block of 256 frames)
+Phase (1 bit per 256 frames)
 Hides 1 bit in each block in its phases. Audible.
 
 Step 1: turn the character into bits
@@ -372,17 +372,17 @@ Tiny example, a wave of 4 frames: 0, 1, 0, -1 starts in the middle and goes up. 
 
 Step 4: turn the phases of each block
 Each block uses 16 pitches, from 2,756 Hz to 5,340 Hz here.
-Each block gets some pitches turned a quarter turn forwards for 1, or backwards for 0.
-Half of the pitches turn the other way, by a fixed list. If every pitch pointed the same way, they would add up to a click at the start of each block.
-A phase turns only as far as needed, to at most 85° from where it should point. Mostly the phases change: the sizes stay, except where the fades below change them somewhat.
-  1. hide 0: 10 of 16 phases turned, the most by 72°
-  2. hide 1: 8 of 16 phases turned, the most by 72°
-  3. hide 1: 9 of 16 phases turned, the most by 88°
-  4. hide 0: 9 of 16 phases turned, the most by 78°
-  5. hide 1: 6 of 16 phases turned, the most by 88°
-  6. hide 0: 8 of 16 phases turned, the most by 89°
-  7. hide 0: 10 of 16 phases turned, the most by 91°
-  8. hide 0: 9 of 16 phases turned, the most by 94°
+Each pitch gets a target: its phase pointing a quarter turn forwards for 1, or backwards for 0. Half of the pitches swap forwards and backwards, by a fixed list: if every pitch pointed the same way, they would add up to a click at the start of each block.
+A phase that is already within 85° of its target stays as it is. Any other phase is turned until it is 85° from its target, so one that points far away turns by more than 85°, up to 95°.
+  1. hide 0: 10 of 16 phases turned, by up to 72°
+  2. hide 1: 8 of 16 phases turned, by up to 72°
+  3. hide 1: 9 of 16 phases turned, by up to 88°
+  4. hide 0: 9 of 16 phases turned, by up to 78°
+  5. hide 1: 6 of 16 phases turned, by up to 88°
+  6. hide 0: 8 of 16 phases turned, by up to 89°
+  7. hide 0: 10 of 16 phases turned, by up to 91°
+  8. hide 0: 9 of 16 phases turned, by up to 94°
+Mostly the phases change: the sizes stay, except where the fades below change them somewhat.
 The change fades in and out over 32 frames at each end of a block, so the blocks join without clicks.
 
 Step 5: read the phases
@@ -434,7 +434,7 @@ The JSON document has `ok` and `command`, and:
 | `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo`, `spread_spectrum`, and `phase` do) |
 | `reveal` | `file`, `algorithm`, `encrypted`, `message` |
 | `verify` | `file`, `algorithm`, `encrypted`, `exact_match`, `percentage`, `expected_length`, `found_length` |
-| `inspect` | `file`, `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), and `at_most` (if it is `true`, the sound decides how much really fits)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
+| `inspect` | `file`, `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), `at_most` (if it is `true`, the sound decides how much really fits), and `empty_only` (`true` if `plain` is 0 but an empty plain message may still fit, for `echo`, `spread_spectrum`, and `phase`)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
 | `compare` | `original`, `encoded`, `first_frame`, `frames`, `total_frames`, `identical`, `quality`, the numbers below, `difference` (`file`, which is absolute, `gain`, and `capped`, or `null`) |
 | `explain` | Without a name, like `algorithms`. With one, `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like`, `frames_per_bit`, `letter`, `utf_8`, `file`, `first_frame`, `silent`, `how`, `demo_seed`, `samples`, `groups`, `read_back`, `largest_possible_change`, `strengths`, `weaknesses`. For `echo` also `delays`, `level`, `gain`, `blocks`. For `spread_spectrum` also `level`, `gain`, `blocks`, `chips`, `matches`. For `phase` also `level`, `gain`, `blocks`, `bins` |
 | `algorithms` | `algorithms`: a list of `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like` (the algorithm that its messages are reported as, or `null`), and `frames_per_bit` (`null` unless whole blocks of sound carry the bits) |
@@ -473,9 +473,9 @@ If the output is closed (for example, by a pipe such as `| head`), the code is 1
 - Ctrl-C leaves with code 130. Ctrl-D at the main menu leaves like Exit. Ctrl-D at any other question leaves with code 1; at a text question, only if nothing is typed yet.
 - An empty message and replacing a file must be confirmed: type `y` and Enter.
 - A message that does not fit is refused at once, and only algorithms that can hold it are offered.
-- `lsb_keyed` always asks for a passphrase. If no message is detected in a file, Reveal and Verify offer another file, `lsb_keyed`, or `spread_spectrum` with a passphrase. After a passphrase that finds nothing, try another or go back.
+- `lsb_keyed` always asks for a passphrase. If no message is detected in a file, Reveal and Verify offer to try a passphrase with each of them (as `reveal -p` does), another file, `lsb_keyed`, or `spread_spectrum` with a passphrase (only where NumPy is installed). Long notes and commands are broken into lines of at most 80 columns. For `spread_spectrum`, the encryption choice says that only the passphrase can then find the message. After a passphrase that finds nothing, try another or go back.
 - If a passphrase does not open an `echo` or `phase` message, try another or look for a `lsb_keyed` or `spread_spectrum` message in the same file.
-- `echo`, `spread_spectrum`, and `phase` are offered if the file is long enough. If not, the program says that the sound is too short. Without NumPy, its hint in the menus starts with `Needs NumPy.`, and choosing it says how to install it.
+- `echo`, `spread_spectrum`, and `phase` are offered if the file is long enough. If not, the program says that the sound is too short. Without NumPy, its hint in the menus starts with `Needs [signal].`, and choosing it says how to install it.
 - Compare asks whether to show three lines, everything, or what you choose. It then offers to play the sounds, if the system has a player.
 - After each action, it shows the command that does the same. The message and the passphrase are never part of it. A command is not shown if a file name or another answer has characters that a shell could change.
 

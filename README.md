@@ -182,7 +182,7 @@ Room with lsb_parity: 2,936 bytes, or 2,896 encrypted
 Room with lsb_keyed: 23,546 bytes, always encrypted
 Room with echo: none, the sound is too short
 Room with spread_spectrum: none, the sound is too short
-Room with phase: none, the sound is too short
+Room with phase: an empty message only. Not every sound works.
 Hidden message: lsb, not encrypted, 41 bytes
 Only the header of the message was read, so damage further on is not detected. A message hidden with lsb_matching looks the same as one hidden with lsb.
 ```
