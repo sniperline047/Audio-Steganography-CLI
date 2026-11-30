@@ -451,7 +451,7 @@ def test_a_message_that_is_too_large_is_refused_at_once(
         (OUTPUT, ENTER),
     )
     assert result.code == 0
-    assert "it needs 388 bytes and the audio file can hold 386 bytes" in result.text
+    assert "it needs 388 bytes and the audio file can hold 386 bytes" in " ".join(result.text.split())
     assert "The message is too large for some algorithms. These can hold it: lsb_4." in result.text
     assert "lsb: Hides" not in result.text
     assert decode(str(tmp_path / "input.stego.wav"), LSB_4) == "é" * 193
@@ -478,7 +478,7 @@ def test_a_file_that_is_too_small_for_any_message_is_explained(
     make_wav(frames=bytes(20))
     result = guide(START, OWN_FILE, INPUT, message(""), ("Message to hide:", CTRL_C), leave=False)
     assert result.code == 130
-    assert "it needs 0 bytes and the audio file can hold 0 bytes" in result.text
+    assert "it needs 0 bytes and the audio file can hold 0 bytes" in " ".join(result.text.split())
     assert "Hide an empty message?" not in result.text
 
 
@@ -628,7 +628,7 @@ def test_an_echo_without_numpy_is_explained(
     encryption(False)
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x"), ECHO_NUMBER, FIRST_ALGORITHM, (OUTPUT, ENTER))
-    assert 'To install it, run: pip install ".[signal]"' in result.text
+    assert 'To install it, run: pip install ".[signal]"' in " ".join(result.text.split())
     assert "echo: Echo (1 bit per 1,024 frames)" in result.text
     assert decode(str(tmp_path / "input.stego.wav")) == "x"
 
@@ -694,3 +694,32 @@ def test_flac_output_without_the_library_is_asked_again(
     assert result.code == 0
     assert "Error: FLAC files need an optional library (soundfile)." in result.text
     assert sorted(os.listdir(tmp_path)) == ["input.stego.wav", "input.wav"]
+
+
+@pytest.mark.needs_formats
+def test_a_refused_output_shows_its_advice(
+    guide: Any, encryption: Callable[[bool], None], make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encryption(False)
+    make_wav(sample_width=4, frames=bytes(4000))
+    result = guide(
+        START,
+        OWN_FILE,
+        INPUT,
+        message("hidden"),
+        FIRST_ALGORITHM,
+        (OUTPUT, f"o32.flac{ENTER}"),
+        (OUTPUT, f"o.mp3{ENTER}"),
+        (OUTPUT, ENTER),
+    )
+    assert result.code == 0
+    text = " ".join(result.text.split())
+    assert (
+        "FLAC files hold at most 24 bits per sample, and this audio has 32. "
+        "Choose an output name that ends in .wav or .aiff." in text
+    )
+    assert (
+        "can damage or wipe out the message. Choose an output name that ends in .wav, .flac, or .aiff."
+        in text
+    )
+    assert all(len(line) <= 80 for line in result.text.splitlines() if line.startswith(("Error", "Choose")))

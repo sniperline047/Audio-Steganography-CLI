@@ -17,6 +17,7 @@ from audiosteg.core.audio_format import (
     describe_name,
     detect_format,
     format_of_bytes,
+    has_soundfile,
     id3_size,
     is_mp3_frame,
     keeps_format,
@@ -154,12 +155,27 @@ def test_the_end_of_a_name_chooses_the_format(name: str, expected: AudioFormat) 
 
 
 @pytest.mark.parametrize("name", ["secret.mp3", "secret.MP3", "a/b/secret.mp3"])
+@pytest.mark.needs_formats
 def test_an_mp3_output_is_refused_with_a_reason(name: str) -> None:
-    with pytest.raises(UnsupportedFormatError, match="cannot be saved as MP3") as caught:
+    with pytest.raises(UnsupportedFormatError) as caught:
         output_format(name)
-    assert "tiny details" in str(caught.value)
+    assert str(caught.value) == (
+        "A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny "
+        "details that ears do not notice, and that can damage or wipe out the message."
+    )
     assert caught.value.__notes__ == [
-        "Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample exactly."
+        "Choose an output name that ends in .wav, .flac, or .aiff. "
+        "They keep every sample, and the message, exactly."
+    ]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_without_the_library_only_wav_is_advised() -> None:
+    with pytest.raises(UnsupportedFormatError) as caught:
+        output_format("secret.mp3")
+    assert caught.value.__notes__ == [
+        "Choose an output name that ends in .wav. "
+        'FLAC and AIFF need an optional library: pip install ".[formats]"'
     ]
 
 
@@ -291,3 +307,48 @@ def test_the_largest_channels_and_rates_are_allowed(
     audio_format: AudioFormat, channels: int, rate: int
 ) -> None:
     check_writable(audio_format, 2, channels, rate)
+
+
+@pytest.mark.needs_formats
+def test_the_library_is_found() -> None:
+    assert has_soundfile()
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_the_library_is_missing() -> None:
+    assert not has_soundfile()
+
+
+@pytest.mark.parametrize("name", [".flac", ".WAV", "folder/.aiff", ".mp3", ".aif"])
+def test_a_name_that_is_only_an_ending_is_refused(name: str) -> None:
+    with pytest.raises(UnsupportedFormatError, match=r"^The output name is only an ending: .*such as song\."):
+        output_format(name)
+
+
+@pytest.mark.parametrize("name", [".secret", "folder/.hidden.wav", ".flac.flac"])
+def test_a_hidden_name_with_a_stem_is_allowed(name: str) -> None:
+    output_format(name)
+
+
+@pytest.mark.parametrize("name", ["i.flac ", "i.wav\t", "song "])
+def test_a_name_that_ends_with_a_space_is_refused(name: str) -> None:
+    with pytest.raises(
+        UnsupportedFormatError, match="^The output name ends with a space, which is easy to miss"
+    ):
+        output_format(name)
+
+
+@pytest.mark.parametrize(
+    ("second_byte", "expected"), [(0xE2, True), (0xF2, True), (0xD2, False), (0xC2, False), (0x62, False)]
+)
+def test_the_frame_sync_needs_eleven_bits(second_byte: int, expected: bool) -> None:
+    assert is_mp3_frame(bytes([0xFF, second_byte, 0x90, 0x00])) == expected
+
+
+def test_every_byte_of_the_tag_size_counts() -> None:
+    assert id3_size(b"ID3\x04\x00\x00\x01\x00\x00\x00") == 10 + (1 << 21)
+    assert id3_size(b"ID3\x04\x00\x00\x00\x02\x03\x04") == 10 + (2 << 14) + (3 << 7) + 4
+    for position in range(6, 10):
+        unsafe = bytearray(b"ID3\x04\x00\x00\x00\x00\x00\x00")
+        unsafe[position] = 0x80
+        assert id3_size(bytes(unsafe)) == 0

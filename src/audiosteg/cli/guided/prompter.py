@@ -13,7 +13,7 @@ from prompt_toolkit.keys import Keys
 from prompt_toolkit.output import ColorDepth
 from questionary import Choice, Question, Style
 
-from audiosteg.cli.errors import OutputClosedError
+from audiosteg.cli.errors import OutputClosedError, explain
 from audiosteg.cli.views import View
 from audiosteg.errors import StegoError
 from audiosteg.utils.text import escape_text
@@ -57,6 +57,15 @@ def note(view: View, text: str) -> None:
     """Write a note of the guided mode, in lines that fit 80 columns."""
     for line in fit_lines(text):
         view.note(line)
+
+
+def show_problem(view: View, error: BaseException) -> None:
+    """Explain an error of an answer, with the advice that comes with it, in lines that fit 80 columns."""
+    for line in fit_lines(f"Error: {explain(error)}"):
+        view.note(line, "bold red")
+    notes = getattr(error, "__notes__", None)
+    if notes:
+        note(view, " ".join(notes))
 
 
 INSTRUCTION = "(arrow keys, then Enter)"
@@ -169,5 +178,5 @@ class Prompter:
                     return False
                 position = asked.pop()
             except EXPECTED_ERRORS as error:
-                self.view.show_error(error, None, 1)
+                show_problem(self.view, error)
         return True

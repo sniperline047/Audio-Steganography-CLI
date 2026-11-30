@@ -12,7 +12,8 @@ from prompt_toolkit.output import DummyOutput
 from questionary import Choice
 
 from audiosteg.cli.guided import prompter as prompter_module
-from audiosteg.cli.guided.prompter import GoBack, Prompter
+from audiosteg.cli.guided.prompter import GoBack, Prompter, show_problem
+from audiosteg.errors import UnsupportedFormatError
 
 DOWN, UP, ENTER = "\x1b[B", "\x1b[A", "\r"
 MENU = "What would you like to do?"
@@ -177,3 +178,31 @@ def test_a_note_is_split_between_words_into_lines_of_80_columns() -> None:
     assert all(len(line) <= 80 for line in lines) and " ".join(lines) == text
     assert fit_lines("x" * 90 + " y") == ["x" * 90, "y"]
     assert fit_lines("") == [""]
+
+
+class Notes:
+    """A view that remembers its notes."""
+
+    def __init__(self) -> None:
+        self.lines: list[tuple[str, str]] = []
+
+    def note(self, text: str, style: str = "") -> None:
+        self.lines.append((text, style))
+
+
+def test_an_error_is_shown_with_its_advice_between_words() -> None:
+    error = UnsupportedFormatError("word " * 30 + "throwing away the tiny details that ears do not notice.")
+    error.add_note("Choose an output name that ends in .wav or .aiff.")
+    view = Notes()
+    show_problem(view, error)  # type: ignore[arg-type]
+    lines = [text for text, _ in view.lines]
+    assert all(len(line) <= 80 for line in lines)
+    assert " ".join(lines) == f"Error: {error} Choose an output name that ends in .wav or .aiff."
+    assert {style for text, style in view.lines if text.startswith(("Error", "word"))} == {"bold red"}
+    assert view.lines[-1] == ("Choose an output name that ends in .wav or .aiff.", "")
+
+
+def test_an_error_without_advice_is_shown_alone() -> None:
+    view = Notes()
+    show_problem(view, FileExistsError("exists"))  # type: ignore[arg-type]
+    assert view.lines == [("Error: exists", "bold red")]

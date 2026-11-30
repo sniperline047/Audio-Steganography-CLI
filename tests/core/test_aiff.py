@@ -176,3 +176,8 @@ def test_soundfile_reads_every_sample_back(sample_width: int, channels: int, fra
     else:
         read_back = shifted.view("u1").reshape(-1, 4)[:, :sample_width].tobytes()
     assert read_back == frames
+
+
+def test_the_padding_of_an_odd_chunk_is_skipped_before_comm() -> None:
+    with pytest.raises(UnsupportedFormatError, match="invalid sample rate"):
+        check_aiff_header(aiff_file(chunk(b"NAME", b"odd"), comm(INFINITY), chunk(b"SSND", bytes(16))))

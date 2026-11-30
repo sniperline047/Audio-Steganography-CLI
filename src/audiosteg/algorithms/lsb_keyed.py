@@ -16,7 +16,7 @@ LSB_KEYED = Algorithm(
     weaknesses=(
         "Without the passphrase, nobody can find the message again, and it cannot be recovered.",
         "Statistics can still show that lowest bits were changed, most of all in silent or very clean audio.",
-        "Editing, compressing, or converting the audio destroys the message.",
+        "Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.",
     ),
     how="A key decides which samples are used, and in which order.",
     keyed=True,

@@ -13,7 +13,7 @@ from conftest import ALL
 from audiosteg import decode, encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.cli.parser import COMMANDS, follows_play, join_play_value
-from audiosteg.core.other_formats import has_soundfile
+from audiosteg.core.audio_format import has_soundfile
 
 PASSPHRASE_HELP = "-p takes no value: it asks for the passphrase."
 

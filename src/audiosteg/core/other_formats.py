@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
-from importlib.util import find_spec
+from contextlib import contextmanager, nullcontext
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
@@ -68,11 +69,6 @@ def load_soundfile(format_name: str) -> ModuleType:
     return module
 
 
-def has_soundfile() -> bool:
-    """Say whether soundfile is installed, without importing it."""
-    return find_spec("soundfile") is not None
-
-
 def find_sample_width(subtype: str, audio_format: AudioFormat) -> int:
     """Return how many bytes a sample gets, and refuse samples that are not whole numbers."""
     if audio_format == MP3:
@@ -115,24 +111,60 @@ def from_wav_bytes(frames: bytes | bytearray | memoryview, sample_width: int) ->
     return shifted
 
 
-def describe_size(limit: int) -> str:
-    """Return a limit in words, such as 512 MiB or 1 GiB."""
-    return f"{limit >> 30} GiB" if limit % (1 << 30) == 0 else f"{limit >> 20} MiB"
+def describe_size(size: int) -> str:
+    """Return a size in words, such as 512 MiB, 1 GiB, or 300 bytes."""
+    if size and size % (1 << 30) == 0:
+        return f"{size >> 30} GiB"
+    if size >= 1 << 20:
+        return f"{size / (1 << 20):,.0f} MiB"
+    return f"{size:,} bytes"
 
 
-def too_large(limit: int) -> UnsupportedFormatError:
-    """Return the error for a decoded sound above the limit."""
-    return UnsupportedFormatError(f"The decoded sound is too large. The limit is {describe_size(limit)}.")
+def too_large(audio_format: AudioFormat, limit: int, size: int | None = None) -> UnsupportedFormatError:
+    """Return the error for a decoded sound above the limit, with what to do about it."""
+    found = f"more than {describe_size(limit)}" if size is None else describe_size(size)
+    error = UnsupportedFormatError(
+        f"The decoded sound is too large: {found}, and {audio_format.name} files may decode to at most "
+        f"{describe_size(limit)}."
+    )
+    if audio_format in (AIFF, AIFF_C):
+        error.add_note("Use a shorter file.")
+    else:
+        error.add_note("Use a shorter file, or convert it to WAV or AIFF, which may hold up to 1 GiB.")
+    return error
 
 
 def explain_failure(error: Any, audio_format: AudioFormat) -> UnsupportedFormatError:
-    """Explain why libsndfile could not read a file."""
+    """Explain in plain words why libsndfile could not read a file, without its internal messages."""
     if error.code == NOT_READABLE:
         kind = "MPEG" if audio_format == MP3 else audio_format.name
         detail = f"it is damaged or holds no {kind} audio"
     else:
-        detail = (error.error_string or "the file is damaged").removesuffix(".")
+        detail = f"it is damaged, or it is a kind of {audio_format.name} file that cannot be read"
     return UnsupportedFormatError(f"The input is not a valid {audio_format.name} file: {detail}.")
+
+
+@contextmanager
+def quiet_errors() -> Iterator[None]:
+    """
+    Send what C code writes to the error output nowhere, for a while.
+
+    libmpg123 writes its own warnings there about damaged MP3 files, before the program can explain them.
+    """
+    sys.stderr.flush()
+    try:
+        saved = os.dup(2)
+    except OSError:
+        yield
+        return
+    try:
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, 2)
+        os.close(nowhere)
+        yield
+    finally:
+        os.dup2(saved, 2)
+        os.close(saved)
 
 
 @contextmanager
@@ -147,7 +179,7 @@ def open_sound(path: str, audio_format: AudioFormat, limit: int) -> Iterator[tup
         with open(path, "rb") as header:
             check_aiff_header(header)
     try:
-        with soundfile.SoundFile(path) as source:
+        with quiet_errors() if audio_format == MP3 else nullcontext(), soundfile.SoundFile(path) as source:
             if source.format != audio_format.name.removesuffix("-C"):
                 raise UnsupportedFormatError(f"The input is not a valid {audio_format.name} file.")
             sample_width = find_sample_width(source.subtype, audio_format)
@@ -157,8 +189,9 @@ def open_sound(path: str, audio_format: AudioFormat, limit: int) -> Iterator[tup
                     "Save it again as a normal file."
                 )
             check_sound(audio_format.name, source.channels, sample_width, source.samplerate)
-            if audio_format != MP3 and source.frames * source.channels * sample_width > limit:
-                raise too_large(limit)
+            size = source.frames * source.channels * sample_width
+            if audio_format != MP3 and size > limit:
+                raise too_large(audio_format, limit, size)
             yield source, SoundInfo(source.channels, sample_width, source.samplerate, source.frames)
     except soundfile.LibsndfileError as error:
         raise explain_failure(error, audio_format) from error
@@ -186,7 +219,7 @@ def decode(path: str, audio_format: AudioFormat, limit: int) -> tuple[SoundInfo,
         for block in source.blocks(BLOCK_FRAMES, dtype="int16" if mp3 else "int32", always_2d=True):
             end = filled + len(block) * frame_size
             if end > limit:
-                raise too_large(limit)
+                raise too_large(audio_format, limit)
             frames[filled:end] = (
                 memoryview(block.astype("<i2", copy=False)).cast("B")
                 if mp3

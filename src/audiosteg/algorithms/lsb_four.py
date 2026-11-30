@@ -25,7 +25,7 @@ LSB_4 = Algorithm(
     ),
     weaknesses=(
         "A sample can move by 15, which can be heard in quiet or 8-bit audio.",
-        "Editing, compressing, or converting the audio destroys the message.",
+        "Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.",
         "Anyone who looks at the lowest bits can find the message.",
     ),
 )

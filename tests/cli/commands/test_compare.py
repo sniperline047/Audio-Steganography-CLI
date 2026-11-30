@@ -599,7 +599,7 @@ def test_the_difference_cannot_be_saved_as_mp3(run: Any, tmp_path: Path) -> None
     assert result.errors.startswith(
         "Error: This file cannot be saved as MP3. That format makes files small by throwing away the tiny "
         "details that ears do not notice, so the sound would not be saved exactly.\n"
-        "Choose an output name that ends in .wav, .flac, or .aiff."
+        "Choose an output name that ends in .wav"
     )
     assert "hidden message" not in result.errors
     assert not (tmp_path / "difference.mp3").exists()

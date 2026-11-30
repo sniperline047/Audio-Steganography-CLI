@@ -1,10 +1,14 @@
 """Tests for audiosteg/core/other_formats.py."""
 
+import builtins
 import io
+import os
 import random
+import sys
 import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,7 +20,6 @@ from audiosteg.core.other_formats import (
     describe,
     find_sample_width,
     from_wav_bytes,
-    has_soundfile,
     load_soundfile,
     to_wav_bytes,
     write_flac,
@@ -48,15 +51,6 @@ def test_a_missing_library_is_explained() -> None:
         load_soundfile("FLAC")
     assert 'pip install ".[formats]"' in str(caught.value)
     assert caught.value.__notes__ == ["Without it, WAV files can still be used."]
-
-
-def test_the_library_is_found() -> None:
-    assert has_soundfile()
-
-
-@pytest.mark.usefixtures("no_soundfile")
-def test_the_library_is_missing() -> None:
-    assert not has_soundfile()
 
 
 @pytest.mark.parametrize("sample_width", [1, 2, 3, 4])
@@ -149,10 +143,15 @@ def test_a_sound_too_large_is_refused_before_decoding(make_sound: Callable[..., 
     frames = noise(2, 1, 100)
     path = make_sound("a.flac", frames, 1, 2)
     limit = len(frames)
-    with pytest.raises(
-        UnsupportedFormatError, match=r"^The decoded sound is too large\. The limit is 0 MiB\.$"
-    ):
+    with pytest.raises(UnsupportedFormatError) as caught:
         decode(str(path), FLAC, limit - 1)
+    assert str(caught.value) == (
+        f"The decoded sound is too large: {limit} bytes, "
+        f"and FLAC files may decode to at most {limit - 1} bytes."
+    )
+    assert caught.value.__notes__ == [
+        "Use a shorter file, or convert it to WAV or AIFF, which may hold up to 1 GiB."
+    ]
     assert decode(str(path), FLAC, limit)[1] == frames
 
 
@@ -313,3 +312,115 @@ def test_decoding_needs_little_more_memory_than_the_sound(
     finally:
         tracemalloc.stop()
     assert peak < 1.5 * len(decoded)
+
+
+@pytest.mark.parametrize(
+    ("size", "words"),
+    [
+        (0, "0 bytes"),
+        (300, "300 bytes"),
+        (1 << 20, "1 MiB"),
+        (529 << 20, "529 MiB"),
+        (1 << 29, "512 MiB"),
+        (1 << 30, "1 GiB"),
+        (3 << 30, "3 GiB"),
+    ],
+)
+def test_sizes_are_described_in_words(size: int, words: str) -> None:
+    assert other_formats.describe_size(size) == words
+
+
+def test_an_aiff_file_too_large_is_told_to_be_shorter(tmp_path: Path) -> None:
+    path = tmp_path / "long.aiff"
+    with open(path, "wb") as destination:
+        write_aiff(destination, 1, 2, 8000, bytes(2000))
+    with pytest.raises(UnsupportedFormatError) as caught:
+        decode(str(path), AIFF, 1999)
+    assert str(caught.value).endswith("AIFF files may decode to at most 1,999 bytes.")
+    assert caught.value.__notes__ == ["Use a shorter file."]
+
+
+def test_an_mp3_file_too_large_says_more_than_the_limit(make_sound: Callable[..., Path]) -> None:
+    path = str(make_sound("a.mp3", noise(2, 1, 4000), 1, 2, 22050))
+    with pytest.raises(
+        UnsupportedFormatError, match="^The decoded sound is too large: more than 100 bytes, and MP3"
+    ):
+        decode(path, MP3, 100)
+
+
+def test_every_channel_counts_before_anything_is_decoded(
+    make_sound: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frames = noise(2, 3, 100)
+    path = str(make_sound("a.flac", frames, 3, 2))
+
+    def never(*args: object) -> bytes:
+        raise AssertionError("Decoding started.")
+
+    monkeypatch.setattr(other_formats, "to_wav_bytes", never)
+    with pytest.raises(UnsupportedFormatError, match="too large"):
+        decode(path, FLAC, len(frames) - 1)
+
+
+@pytest.mark.parametrize("sample_width", [1, 2, 3])
+def test_a_single_frame_is_written_as_flac(sample_width: int) -> None:
+    import soundfile
+
+    frames = noise(sample_width, 2, 1)[: 2 * sample_width]
+    destination = io.BytesIO()
+    write_flac(destination, 2, sample_width, 8000, frames)
+    with soundfile.SoundFile(io.BytesIO(destination.getvalue())) as written:
+        assert written.frames == 1
+        assert to_wav_bytes(written.read(dtype="int32", always_2d=True), sample_width) == frames
+
+
+def test_a_library_that_cannot_be_loaded_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_import = builtins.__import__
+
+    def broken(name: str, *args: Any, **options: Any) -> Any:
+        if name == "soundfile":
+            raise OSError("cannot load library 'libsndfile.so'")
+        return real_import(name, *args, **options)
+
+    monkeypatch.delitem(sys.modules, "soundfile", raising=False)
+    monkeypatch.setattr(builtins, "__import__", broken)
+    with pytest.raises(MissingLibraryError, match=r"^AIFF files need an optional library \(soundfile\)"):
+        load_soundfile("AIFF")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"FORM\0\0\0\x2eAIFFCOMM\0\0\0\x12\0\x01\0\0\0\x04\0\x10\x40\x0e\xac\x44" + bytes(6),
+        b"FORM\0\0\0\x04AIFF",
+    ],
+)
+def test_libsndfile_errors_are_explained_in_plain_words(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "broken.aiff"
+    path.write_bytes(content)
+    with pytest.raises(UnsupportedFormatError) as caught:
+        decode(str(path), AIFF, LIMIT)
+    assert str(caught.value) in (
+        "The input is not a valid AIFF file: "
+        "it is damaged, or it is a kind of AIFF file that cannot be read.",
+        "The input is not a valid AIFF file: it is damaged or holds no AIFF audio.",
+    )
+
+
+def test_libmpg123_says_nothing_of_its_own(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "junk.mp3"
+    path.write_bytes(b"\xff\xfb\x90\x00" + random.Random(1).randbytes(200_000))
+    with pytest.raises(UnsupportedFormatError, match="holds no MPEG audio"):
+        decode(str(path), MP3, LIMIT)
+    sys.stderr.write("still heard\n")
+    assert capfd.readouterr().err == "still heard\n"
+
+
+def test_errors_are_still_shown_where_they_cannot_be_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_copy(descriptor: int) -> int:
+        raise OSError("no more file descriptors")
+
+    monkeypatch.setattr(os, "dup", no_copy)
+    with other_formats.quiet_errors():
+        entered = True
+    assert entered

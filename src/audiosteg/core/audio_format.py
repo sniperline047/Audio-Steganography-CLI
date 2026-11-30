@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from importlib.util import find_spec
 
 from audiosteg.errors import UnsupportedFormatError
 
@@ -37,15 +38,16 @@ AIFF = AudioFormat("AIFF", (".aiff", ".aif", ".aifc"))
 AIFF_C = AudioFormat("AIFF-C", AIFF.extensions)
 MP3 = AudioFormat("MP3", (".mp3",), lossless=False)
 WRITABLE = (WAV, FLAC, AIFF)
+KNOWN_EXTENSIONS = tuple(ending for known in (*WRITABLE, MP3) for ending in known.extensions)
 LOSSY_EXTENSIONS = (".mp3", ".mp2", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wma")
 
 MP3_OUTPUT = (
-    "A hidden message cannot be saved as MP3. MP3 makes files small by throwing away the tiny details "
-    "that ears do not notice, and those tiny details are exactly where the message hides."
+    "A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny "
+    "details that ears do not notice, and that can damage or wipe out the message."
 )
 LOSSY_OUTPUT = (
-    "A hidden message cannot be saved as {extension}. That format makes files small by throwing away "
-    "the tiny details that ears do not notice, and those tiny details are exactly where the message hides."
+    "A hidden message cannot be saved as {extension}. That format is lossy: it makes files small by "
+    "throwing away tiny details that ears do not notice, and that can damage or wipe out the message."
 )
 NEUTRAL_LOSSY_OUTPUT = (
     "This file cannot be saved as {name}. That format makes files small by throwing away the tiny details "
@@ -64,7 +66,19 @@ OTHER_FORMATS = {
     b"MAC ": "a Monkey's Audio file",
 }
 SUPPORTED = "a WAV, FLAC, AIFF, or MP3 file"
-LOSSLESS_ADVICE = "Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample exactly."
+LOSSLESS_ADVICE = (
+    "Choose an output name that ends in .wav, .flac, or .aiff. "
+    "They keep every sample, and the message, exactly."
+)
+WAV_ONLY_ADVICE = (
+    "Choose an output name that ends in .wav. "
+    'FLAC and AIFF need an optional library: pip install ".[formats]"'
+)
+
+
+def has_soundfile() -> bool:
+    """Say whether soundfile, which FLAC, AIFF, and MP3 files need, is installed, without importing it."""
+    return find_spec("soundfile") is not None
 
 
 def is_mp3_frame(head: bytes) -> bool:
@@ -144,16 +158,23 @@ def output_format(path: str, holds_message: bool = True) -> AudioFormat:
     :param holds_message: Whether the file is a copy with a hidden message, which the refusal of a lossy
         format explains, or another sound, such as a difference
     """
-    extension = os.path.splitext(path)[1].lower()
+    name = os.path.basename(path)
+    if name != name.rstrip():
+        raise UnsupportedFormatError(f"The output name ends with a space, which is easy to miss: {name!r}.")
+    extension = os.path.splitext(name)[1].lower() or name.lower()
+    if name.lower() == extension and extension in (*LOSSY_EXTENSIONS, *KNOWN_EXTENSIONS):
+        raise UnsupportedFormatError(
+            f"The output name is only an ending: {name}. Put a name in front of it, such as song{extension}."
+        )
     if extension in LOSSY_EXTENSIONS:
-        name = "MP3" if extension == ".mp3" else extension
         if not holds_message:
-            refusal = UnsupportedFormatError(NEUTRAL_LOSSY_OUTPUT.format(name=name))
+            shown = "MP3" if extension == ".mp3" else extension
+            refusal = UnsupportedFormatError(NEUTRAL_LOSSY_OUTPUT.format(name=shown))
         elif extension == ".mp3":
             refusal = UnsupportedFormatError(MP3_OUTPUT)
         else:
             refusal = UnsupportedFormatError(LOSSY_OUTPUT.format(extension=extension))
-        refusal.add_note(LOSSLESS_ADVICE)
+        refusal.add_note(LOSSLESS_ADVICE if has_soundfile() else WAV_ONLY_ADVICE)
         raise refusal
     return next((known for known in WRITABLE if extension in known.extensions), WAV)
 
