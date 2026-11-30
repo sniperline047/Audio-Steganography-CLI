@@ -238,9 +238,10 @@ def check_pcm(audio: wave.Wave_read) -> None:
     get_format = getattr(audio, "getformat", None)
     if get_format is not None and get_format() == WAVE_FORMAT_IEEE_FLOAT:
         raise UnsupportedFormatError("Floating point WAV files are not supported. Use a PCM WAV file.")
+    name = format_of(audio).name
     if not 1 <= audio.getsampwidth() <= 4:
-        raise UnsupportedFormatError("Only 8, 16, 24, and 32-bit PCM WAV files are supported.")
-    check_sound("WAV", audio.getnchannels(), audio.getsampwidth(), audio.getframerate())
+        raise UnsupportedFormatError(f"Only 8, 16, 24, and 32-bit {name} files are supported.")
+    check_sound(name, audio.getnchannels(), audio.getsampwidth(), audio.getframerate())
 
 
 def count_frames(audio: wave.Wave_read, file_size: int) -> int:
@@ -352,9 +353,22 @@ def read_sorted_low_bytes(audio: wave.Wave_read, samples: Iterable[int]) -> Iter
             yield sample, block[offset]
 
 
-def check_output_format(input_path: str, output_path: str) -> AudioFormat:
-    """Return the format of a new file by its name, and refuse one that cannot hold these samples exactly."""
-    audio_format = output_format(output_path)
+def check_output_library(audio_format: AudioFormat) -> None:
+    """Refuse FLAC or AIFF output without soundfile, which writes FLAC and reads both back."""
+    if audio_format != WAV:
+        from audiosteg.core.other_formats import load_soundfile
+
+        load_soundfile(audio_format.name)
+
+
+def check_output_format(input_path: str, output_path: str, holds_message: bool = True) -> AudioFormat:
+    """
+    Return the format of a new file by its name, and refuse one that cannot hold these samples exactly.
+
+    :param holds_message: Whether the file is a copy with a hidden message, or another sound
+    """
+    audio_format = output_format(output_path, holds_message)
+    check_output_library(audio_format)
     channels, sample_width, frame_rate = read_sound_format(input_path)
     check_writable(audio_format, sample_width, channels, frame_rate)
     return audio_format

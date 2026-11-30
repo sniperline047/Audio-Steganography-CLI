@@ -398,7 +398,7 @@ def test_a_file_that_changes_leaves_nothing_behind(
         ),
         (["cut.wav", "a.wav"], "shorter than its header says.", "This is about the original file."),
         (["a.wav", "cut.wav"], "shorter than its header says.", "This is about the encoded file."),
-        (["a.wav", "text.wav"], "not a valid PCM WAV file", "This is about the encoded file."),
+        (["a.wav", "text.wav"], "not a WAV, FLAC, AIFF, or MP3 file", "This is about the encoded file."),
     ],
 )
 def test_files_that_cannot_be_compared(
@@ -596,5 +596,22 @@ def test_the_difference_cannot_be_saved_as_mp3(run: Any, tmp_path: Path) -> None
     assert run("hide", "sample", "-m", "Mischief managed").code == 0
     result = run("compare", "sample", "sample.stego.wav", "--save_difference", "difference.mp3")
     assert result.code == 1
-    assert "cannot be saved as MP3" in result.errors
+    assert result.errors.startswith(
+        "Error: This file cannot be saved as MP3. That format makes files small by throwing away the tiny "
+        "details that ears do not notice, so the sound would not be saved exactly.\n"
+        "Choose an output name that ends in .wav, .flac, or .aiff."
+    )
+    assert "hidden message" not in result.errors
     assert not (tmp_path / "difference.mp3").exists()
+
+
+@pytest.mark.usefixtures("no_soundfile")
+@pytest.mark.parametrize(("name", "kind"), [("difference.flac", "FLAC"), ("difference.aiff", "AIFF")])
+def test_the_difference_needs_the_library_for_flac_or_aiff(
+    run: Any, tmp_path: Path, name: str, kind: str
+) -> None:
+    assert run("hide", "sample", "-m", "Mischief managed").code == 0
+    result = run("compare", "sample", "sample.stego.wav", "--save_difference", name)
+    assert result.code == 1
+    assert f"{kind} files need an optional library (soundfile)" in result.errors
+    assert not (tmp_path / name).exists()

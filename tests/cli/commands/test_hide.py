@@ -829,6 +829,7 @@ def test_a_lossy_output_is_refused_before_the_message_is_read(
     assert sorted(os.listdir(tmp_path)) == ["input.wav"]
 
 
+@pytest.mark.needs_formats
 def test_32_bits_are_refused_for_flac_before_the_message_is_read(
     run: Any, make_wav: Callable[..., Path], tmp_path: Path
 ) -> None:
@@ -852,6 +853,7 @@ def test_a_flac_input_without_the_library_is_explained(run: Any, tmp_path: Path)
     assert "Without it, WAV files can still be used." in result.errors
 
 
+@pytest.mark.needs_formats
 @pytest.mark.parametrize(("channels", "name"), [(9, "out.flac"), (40_000, "out.aiff")])
 def test_channels_a_format_cannot_hold_are_refused_before_the_message_is_read(
     run: Any, make_wav: Callable[..., Path], tmp_path: Path, channels: int, name: str
@@ -861,3 +863,28 @@ def test_channels_a_format_cannot_hold_are_refused_before_the_message_is_read(
     assert result.code == 1
     assert "channels, and this audio has" in result.errors
     assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+@pytest.mark.parametrize(("name", "kind"), [("out.flac", "FLAC"), ("out.aiff", "AIFF"), ("out.aif", "AIFF")])
+def test_flac_or_aiff_output_needs_the_library_before_the_message_is_read(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path, name: str, kind: str
+) -> None:
+    make_wav()
+    result = run("hide", "input.wav", "-o", name, stdin=b"never read")
+    assert result.code == 1
+    assert (
+        f'{kind} files need an optional library (soundfile). To install it, run: pip install ".[formats]"'
+        in (result.errors)
+    )
+    assert "Without it, WAV files can still be used." in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_without_the_library_a_wav_output_still_works(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_wav()
+    assert run("hide", "input.wav", "-m", "hidden", "-o", "out.wav").code == 0
+    assert decode(str(tmp_path / "out.wav")) == "hidden"

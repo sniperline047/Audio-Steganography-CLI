@@ -54,7 +54,7 @@ def test_the_sample_word(run: Any, tmp_path: Path) -> None:
         (["a.wav", "-p"], 2, "unknown option or an extra word"),
         (["missing.wav"], 1, "does not exist: missing.wav"),
         (["folder"], 1, "not a regular file"),
-        (["text.wav"], 1, "not a valid PCM WAV file"),
+        (["text.wav"], 1, "not a WAV, FLAC, AIFF, or MP3 file"),
     ],
 )
 def test_errors(run: Any, tmp_path: Path, words: list[str], code: int, reason: str) -> None:
@@ -82,7 +82,10 @@ def test_the_format_of_the_content_is_shown(
     shutil.copy(flac, tmp_path / "disguised.wav")
     assert "Format: 16-bit FLAC\n" in run("inspect", "song.flac").output
     assert "Format: 16-bit FLAC (the name ends in .wav)" in run("inspect", "disguised.wav").output
-    assert json.loads(run("inspect", "song.flac", "--json").output)["format"] == "FLAC"
+    fields = json.loads(run("inspect", "song.flac", "--json").output)
+    assert (fields["format"], fields["name_problem"]) == ("FLAC", None)
+    fields = json.loads(run("inspect", "disguised.wav", "--json").output)
+    assert (fields["format"], fields["name_problem"]) == ("FLAC", "the name ends in .wav")
 
 
 @pytest.mark.needs_formats

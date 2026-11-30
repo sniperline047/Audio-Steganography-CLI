@@ -74,6 +74,7 @@ def show_inspection(view: View, path: str, inspection: Inspection) -> None:
             {
                 "file": clean_for_json(path),
                 "format": inspection.file_format,
+                "name_problem": inspection.name_problem,
                 "bits": 8 * sample_format.sample_width,
                 "channels": sample_format.channels,
                 "sample_rate": sample_format.frame_rate,

@@ -79,6 +79,29 @@ def test_the_size_of_an_id3_tag_counts_its_header_and_footer() -> None:
 
 
 @pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"", "The input file is empty."),
+        (b"not audio at all", "The input is not a WAV, FLAC, AIFF, or MP3 file."),
+        (
+            b"OggS\0\x02" + bytes(20),
+            "The input is an Ogg file (such as Vorbis or Opus), which is not supported.",
+        ),
+        (b"\0\0\0\x20ftypM4A " + bytes(20), "The input is an MP4 or M4A file, which is not supported."),
+        (b"RIFF\0\0\0\0AVI LIST", "The input is a RIFF file that is not a WAV file, such as an AVI video,"),
+        (b"RF64\xff\xff\xff\xffWAVE", "The input is an RF64 file (a WAV file for very large sounds),"),
+        (b"caff\0\x01\0\0" + bytes(8), "The input is a CAF file,"),
+    ],
+)
+def test_files_of_no_supported_format_are_refused(tmp_path: Path, content: bytes, message: str) -> None:
+    path = tmp_path / "song.wav"
+    path.write_bytes(content)
+    with pytest.raises(UnsupportedFormatError) as caught:
+        detect_format(str(path))
+    assert str(caught.value).startswith(message)
+
+
+@pytest.mark.parametrize(
     ("content", "expected"),
     [
         (id3_tag(bytes(50)) + MP3_FRAME, MP3),
@@ -86,8 +109,7 @@ def test_the_size_of_an_id3_tag_counts_its_header_and_footer() -> None:
         (id3_tag(bytes(50)) + b"fLaC\0\0\0\x22", FLAC),
         (id3_tag(bytes(50), footer=True) + MP3_FRAME, MP3),
         (b"fLaC" + bytes(30), FLAC),
-        (b"not audio at all", WAV),
-        (b"", WAV),
+        (b"RIFF\0\0", WAV),
     ],
 )
 def test_files_are_known_by_their_content(tmp_path: Path, content: bytes, expected: AudioFormat) -> None:

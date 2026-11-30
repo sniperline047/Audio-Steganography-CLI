@@ -240,7 +240,7 @@ def test_every_kind_of_failure_is_reported(run: Any, make_wav: Callable[..., Pat
     attempts = {
         "missing.wav": tmp_path / "missing.wav",
         "not a regular file": tmp_path,
-        "not a valid PCM WAV": text,
+        "not a WAV, FLAC, AIFF, or MP3 file": text,
         "No hidden message": make_wav(frames=b"\xff" * 400),
     }
     for reason, path in attempts.items():
@@ -359,7 +359,7 @@ def test_nothing_is_asked_if_a_keyed_message_could_not_be_read(
     result = run("reveal", make_wav(), *words, terminals=ALL)
     assert (result.code, "Error: Encryption needs an optional library." in result.errors) == (1, True)
     (tmp_path / "text.wav").write_text("not audio " * 10)
-    assert "not a valid PCM WAV" in run("reveal", "text.wav", *words, terminals=ALL).errors
+    assert "not a WAV, FLAC, AIFF, or MP3 file" in run("reveal", "text.wav", *words, terminals=ALL).errors
 
 
 def test_lsb_matching_is_reported_as_lsb(run: Any, make_wav: Callable[..., Path], tmp_path: Path) -> None:

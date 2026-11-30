@@ -165,7 +165,7 @@ def count_columns(request: CompareRequest, view: View) -> int:
 
 def check_difference_output(request: CompareRequest, chosen_path: str) -> tuple[str, bool]:
     """Refuse an unsafe path. Return it normalized, and whether a file would be replaced."""
-    output_file, exists = check_output(request.original, chosen_path)
+    output_file, exists = check_output(request.original, chosen_path, holds_message=False)
     check_output_path(request.encoded, output_file, overwrite=True)
     return output_file, exists
 

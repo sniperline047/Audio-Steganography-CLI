@@ -88,10 +88,14 @@ def check_not_sample(output_file: str) -> None:
             raise UnsafeOutputError("The output path is the included sample, which cannot be replaced.")
 
 
-def check_output(input_file: str, chosen_path: str) -> tuple[str, bool]:
-    """Refuse an unsafe output path. Return it normalized, and whether a file would be replaced."""
+def check_output(input_file: str, chosen_path: str, holds_message: bool = True) -> tuple[str, bool]:
+    """
+    Refuse an unsafe output path or format. Return it normalized, and whether a file would be replaced.
+
+    :param holds_message: Whether the file is a copy with a hidden message, or another sound
+    """
     output_file = normalize_output_path(chosen_path)
-    check_output_format(input_file, output_file)
+    check_output_format(input_file, output_file, holds_message)
     check_output_path(input_file, output_file, overwrite=True)
     check_not_sample(output_file)
     return output_file, os.path.exists(output_file)

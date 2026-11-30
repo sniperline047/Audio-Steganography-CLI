@@ -217,7 +217,7 @@ def test_a_wrong_answer_is_asked_again_and_is_not_a_failure(
     assert result.code == 0
     for reason in (
         "Error: The path is empty.",
-        "Error: The input is not a valid PCM WAV file",
+        "Error: The input is not a WAV, FLAC, AIFF, or MP3 file.",
         "Error: The file or folder does not exist: miss\\u202eing.wav",
         "Error: The input and output must be different files.",
         "Error: The output path is a folder, not a file: .",
@@ -674,3 +674,23 @@ def test_a_flac_file_gives_a_flac_copy(
     assert result.code == 0
     assert (tmp_path / "song.stego.flac").read_bytes()[:4] == b"fLaC"
     assert decode(str(tmp_path / "song.stego.flac")) == "Mischief managed"
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_flac_output_without_the_library_is_asked_again(
+    guide: Any, encryption: Callable[[bool], None], make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encryption(False)
+    make_wav()
+    result = guide(
+        START,
+        OWN_FILE,
+        INPUT,
+        message("hidden"),
+        FIRST_ALGORITHM,
+        (OUTPUT, f"out.flac{ENTER}"),
+        (OUTPUT, ENTER),
+    )
+    assert result.code == 0
+    assert "Error: FLAC files need an optional library (soundfile)." in result.text
+    assert sorted(os.listdir(tmp_path)) == ["input.stego.wav", "input.wav"]

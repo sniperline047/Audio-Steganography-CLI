@@ -47,6 +47,23 @@ LOSSY_OUTPUT = (
     "A hidden message cannot be saved as {extension}. That format makes files small by throwing away "
     "the tiny details that ears do not notice, and those tiny details are exactly where the message hides."
 )
+NEUTRAL_LOSSY_OUTPUT = (
+    "This file cannot be saved as {name}. That format makes files small by throwing away the tiny details "
+    "that ears do not notice, so the sound would not be saved exactly."
+)
+OTHER_FORMATS = {
+    b"OggS": "an Ogg file (such as Vorbis or Opus)",
+    b"caff": "a CAF file",
+    b"RF64": "an RF64 file (a WAV file for very large sounds)",
+    b"BW64": "an RF64 file (a WAV file for very large sounds)",
+    b"RIFF": "a RIFF file that is not a WAV file, such as an AVI video",
+    b"RIFX": "a big-endian RIFF file",
+    b"0&\xb2u": "a WMA file",
+    b".snd": "an AU file",
+    b"wvpk": "a WavPack file",
+    b"MAC ": "a Monkey's Audio file",
+}
+SUPPORTED = "a WAV, FLAC, AIFF, or MP3 file"
 LOSSLESS_ADVICE = "Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample exactly."
 
 
@@ -83,9 +100,17 @@ def format_of_bytes(head: bytes) -> AudioFormat | None:
     return MP3 if is_mp3_frame(head) else None
 
 
+def describe_unknown(head: bytes) -> str:
+    """Say in a sentence what a file that is not supported is, if its first bytes tell."""
+    kind = "an MP4 or M4A file" if head[4:8] == b"ftyp" else OTHER_FORMATS.get(head[:4])
+    if kind is None:
+        return f"The input is not {SUPPORTED}."
+    return f"The input is {kind}, which is not supported. Use {SUPPORTED}."
+
+
 def detect_format(path: str) -> AudioFormat:
     """
-    Return the format of a file by its content, not its name. Unknown files count as WAV.
+    Return the format of a file by its content, not its name, and refuse a file of no supported format.
 
     A tag at the start, as many MP3 files have, is skipped. Only MP3 or FLAC audio may follow it.
     """
@@ -103,18 +128,31 @@ def detect_format(path: str) -> AudioFormat:
         )
     if skipped and found is None:
         return MP3
-    return WAV if found is None else found
+    if not head:
+        raise UnsupportedFormatError("The input file is empty.")
+    if found is None and head.startswith(b"RIFF") and len(head) < SNIFF_BYTES:
+        return WAV
+    if found is None:
+        raise UnsupportedFormatError(describe_unknown(head))
+    return found
 
 
-def output_format(path: str) -> AudioFormat:
-    """Return the format of a new file by the end of its name. Names without a known end get WAV."""
+def output_format(path: str, holds_message: bool = True) -> AudioFormat:
+    """
+    Return the format of a new file by the end of its name. Names without a known end get WAV.
+
+    :param holds_message: Whether the file is a copy with a hidden message, which the refusal of a lossy
+        format explains, or another sound, such as a difference
+    """
     extension = os.path.splitext(path)[1].lower()
-    if extension == ".mp3":
-        refusal = UnsupportedFormatError(MP3_OUTPUT)
-        refusal.add_note(LOSSLESS_ADVICE)
-        raise refusal
     if extension in LOSSY_EXTENSIONS:
-        refusal = UnsupportedFormatError(LOSSY_OUTPUT.format(extension=extension))
+        name = "MP3" if extension == ".mp3" else extension
+        if not holds_message:
+            refusal = UnsupportedFormatError(NEUTRAL_LOSSY_OUTPUT.format(name=name))
+        elif extension == ".mp3":
+            refusal = UnsupportedFormatError(MP3_OUTPUT)
+        else:
+            refusal = UnsupportedFormatError(LOSSY_OUTPUT.format(extension=extension))
         refusal.add_note(LOSSLESS_ADVICE)
         raise refusal
     return next((known for known in WRITABLE if extension in known.extensions), WAV)

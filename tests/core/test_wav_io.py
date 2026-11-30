@@ -103,10 +103,10 @@ def test_audio_shorter_than_its_header_says_is_refused(save: Callable[[bytes], s
 @pytest.mark.parametrize(
     ("content", "reason"),
     [
-        (b"", "ends too early"),
+        (b"", "^The input file is empty\\.$"),
         (b"RIFF", "ends too early"),
-        (b"This is a text file, not audio.\n" * 20, "not a valid PCM WAV"),
-        (chunk(b"RIFF", b"AVI " + bytes(100)), "not a valid PCM WAV"),
+        (b"This is a text file, not audio.\n" * 20, "^The input is not a WAV, FLAC, AIFF, or MP3 file\\.$"),
+        (chunk(b"RIFF", b"AVI " + bytes(100)), "a RIFF file that is not a WAV file"),
         (build_wav(audio_format=FLOAT, block_align=4, bits=32), "(?i)float|unknown format"),
         (build_wav(audio_format=FLOAT, block_align=8, bits=64), "(?i)float|unknown format"),
         (build_wav(audio_format=MU_LAW, block_align=1, bits=8), "unknown format"),
@@ -383,7 +383,12 @@ def test_a_floating_point_aiff_file_is_refused_like_wav(make_sound: Callable[...
 
 @pytest.mark.parametrize(
     ("name", "sample_width", "expected"),
-    [("out.flac", 2, FLAC), ("out.aiff", 4, AIFF), ("out.wav", 4, WAV), ("out", 3, WAV)],
+    [
+        pytest.param("out.flac", 2, FLAC, marks=pytest.mark.needs_formats),
+        pytest.param("out.aiff", 4, AIFF, marks=pytest.mark.needs_formats),
+        ("out.wav", 4, WAV),
+        ("out", 3, WAV),
+    ],
 )
 def test_the_output_format_comes_from_the_name(
     make_wav: Callable[..., Path], name: str, sample_width: int, expected: AudioFormat
@@ -392,6 +397,7 @@ def test_the_output_format_comes_from_the_name(
     assert check_output_format(str(source), name) == expected
 
 
+@pytest.mark.needs_formats
 def test_32_bits_are_refused_for_flac_before_anything_is_written(
     make_wav: Callable[..., Path], tmp_path: Path
 ) -> None:
@@ -536,6 +542,7 @@ def test_compressed_formats_have_a_smaller_limit_than_aiff() -> None:
     assert wav_io.decoded_limit(AIFF) == wav_io.decoded_limit(AIFF_C) == wav_io.MAX_INPUT_SIZE == 2**30
 
 
+@pytest.mark.needs_formats
 @pytest.mark.parametrize(
     ("name", "channels", "rate", "problem"),
     [
@@ -570,3 +577,23 @@ def test_opening_a_decoded_file_needs_little_more_memory_than_the_sound(
     finally:
         tracemalloc.stop()
     assert peak < 1.5 * size
+
+
+@pytest.mark.parametrize(
+    ("audio_format", "rate", "problem"),
+    [
+        (FLAC, 0, "The FLAC file has an invalid sample rate."),
+        (MP3, 2**31, "The MP3 file has too high a sample rate."),
+    ],
+)
+def test_the_checks_of_a_decoded_file_name_its_format(
+    audio_format: AudioFormat, rate: int, problem: str
+) -> None:
+    header = bytearray(wav_io.wave_header(1, 2, 8000, 0))
+    header[24:28] = struct.pack("<I", rate)
+    with (
+        wav_io.DecodedWave(header, bytearray(), audio_format) as audio,
+        pytest.raises(UnsupportedFormatError) as caught,
+    ):
+        wav_io.check_pcm(audio)
+    assert str(caught.value) == problem

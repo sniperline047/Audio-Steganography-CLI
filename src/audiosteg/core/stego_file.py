@@ -27,6 +27,7 @@ from audiosteg.core.message_codec import (
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.wav_io import (
     AudioData,
+    check_output_library,
     count_sample_bytes,
     open_audio,
     read_audio,
@@ -201,6 +202,7 @@ def hide_message(
     output_path = normalize_output_path(output_path)
     check_output_path(input_path, output_path, overwrite)
     audio_format = output_format(output_path)
+    check_output_library(audio_format)
     audio = read_audio(input_path)
     check_writable(audio_format, audio.sample_width)
     samples = len(audio.frames) // audio.sample_width
