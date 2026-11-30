@@ -29,7 +29,8 @@ UNITS = {
     "%": {"%": 1.0},
     "bits": {"bits": 1.0},
 }
-SPELL = re.compile(r"(?P<name>[a-z_]+)(?::(?P<number>[+-]?\d+(?:\.\d+)?)(?P<unit>[a-zA-Z%]*))?")
+VALUE = re.compile(r"(?P<number>[+-]?\d+(?:\.\d+)?)\s*(?P<unit>[a-zA-Z%]*)")
+EXAMPLES = {"resample": "resample:22050Hz"}
 
 
 class Change:
@@ -393,8 +394,9 @@ ATTACKS = {
             0,
             0,
             "Turn the sound upside down. Ears cannot hear the difference.",
-            "-x has the same lowest bit as x, so lsb, lsb_matching, and lsb_parity survive. spread_spectrum "
-            "and phase read every bit flipped, so they find nothing.",
+            "-x has the same lowest bit as x, so lsb, lsb_matching, and lsb_parity survive (only the "
+            "lowest sample, which has no opposite, changes its bit). spread_spectrum and phase read every "
+            "bit flipped, so they find nothing.",
             invert,
         ),
         Attack(
@@ -434,17 +436,27 @@ def unit_scale(attack: Attack, unit: str) -> float:
     return scales[unit.lower()]
 
 
+def example(attack: Attack) -> str:
+    """Return the attack with its default value, as it is written on the command line."""
+    return EXAMPLES.get(attack.name) or Spell(attack, attack.default).label
+
+
 def parse_spell(text: str) -> Spell:
     """Read an attack and its value, such as noise:30dB, or an attack alone for its default value."""
-    found = SPELL.fullmatch(text.strip())
-    if found is None or found["name"] not in ATTACKS:
-        raise ValueError(f"Unknown attack. Choose from: {', '.join(ATTACKS)}.")
-    attack = ATTACKS[found["name"]]
-    if found["number"] is None:
+    name, colon, written = text.strip().partition(":")
+    attack = ATTACKS.get(name.strip().lower())
+    if attack is None:
+        raise ValueError(f"Unknown attack. Choose from: {', '.join(ATTACKS)}. Example: noise:30dB")
+    if not colon:
         return Spell(attack, attack.default)
     if not attack.unit:
         raise ValueError(f"{attack.name} takes no value.")
+    found = VALUE.fullmatch(written.strip())
+    if found is None:
+        raise ValueError(f"{attack.name} needs a number, such as {example(attack)}.")
     value = float(found["number"]) * unit_scale(attack, found["unit"])
+    if attack.unit == "bits" and value != int(value):
+        raise ValueError(f"{attack.name} needs a whole number, such as {example(attack)}.")
     if not attack.lowest <= value <= attack.highest:
         unit = "" if attack.unit == "bits" else f" {attack.unit}"
         raise ValueError(f"{attack.name} takes a value from {attack.lowest:g} to {attack.highest:g}{unit}.")

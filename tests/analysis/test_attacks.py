@@ -69,6 +69,9 @@ def loudness(values: list[int]) -> float:
         ("invert", "invert", None, "invert"),
         (" dc:-2% ", "dc", -2, "dc:-2%"),
         ("mono", "mono", None, "mono"),
+        ("NOISE:30DB", "noise", 30, "noise:30dB"),
+        ("noise: 30 dB", "noise", 30, "noise:30dB"),
+        ("Low_Pass:4KHZ", "low_pass", 4000, "low_pass:4000Hz"),
     ],
 )
 def test_attacks_are_read_with_their_units(text: str, name: str, value: float | None, label: str) -> None:
@@ -82,9 +85,12 @@ def test_attacks_are_read_with_their_units(text: str, name: str, value: float | 
     ("text", "problem"),
     [
         ("loud", "Unknown attack. Choose from: noise, gain,"),
-        ("noise:", "Unknown attack."),
-        ("noise:abc", "Unknown attack."),
-        ("Noise", "Unknown attack."),
+        ("noise:", "noise needs a number, such as noise:30dB."),
+        ("noise:abc", "noise needs a number, such as noise:30dB."),
+        ("shift:1e3", "shift needs a number, such as shift:10ms."),
+        ("resample:fast", "resample needs a number, such as resample:22050Hz."),
+        ("bits:7.5", "bits needs a whole number, such as bits:8."),
+        ("loud:3", "Unknown attack. Choose from: noise, gain,"),
         ("invert:3", "invert takes no value."),
         ("noise:30Hz", "noise takes a value in dB."),
         ("bits:3s", "bits takes a value in bits."),
