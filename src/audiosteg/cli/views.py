@@ -4,6 +4,7 @@ import contextlib
 import json
 import math
 import os
+import textwrap
 from collections.abc import Mapping
 from math import floor
 from typing import Any, TextIO
@@ -32,11 +33,13 @@ LITTLE_ROOM = (
     "The message was read back from the MP3 file, but only with little room to spare. Another MP3 "
     "decoder may fail to read it. A higher bitrate, or a WAV, FLAC, or AIFF file, is safer."
 )
+COMPARE_SNR = "The compare command also counts what MP3 itself changes, so it shows a lower SNR than this."
 GAPLESS = (
     "Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about "
     "1,105 samples and loses the message."
 )
 COLUMN_GAP = 2
+NOTE_WIDTH = 80
 PANEL_FRAME = 6
 FEWEST_DIGITS, MOST_DIGITS = 3, 9
 Rows = list[tuple[str, str]]
@@ -229,6 +232,11 @@ class View:
         with contextlib.suppress(OutputClosedError):
             self.err.line(text, style, start)
 
+    def wrapped_note(self, text: str, style: str = "") -> None:
+        """Write a note in lines of at most 80 columns, broken between words."""
+        for line in textwrap.wrap(text, NOTE_WIDTH, break_long_words=False, break_on_hyphens=False):
+            self.note(line, style)
+
     def progress(self, text: str) -> None:
         """Say what is happening, if a person is watching."""
         if self.err.is_terminal and not self.as_json:
@@ -278,10 +286,12 @@ class View:
             self.out.line(path)
         if result.gain < 1 and result.mp3 is None:
             self.note(MADE_QUIETER.format(format_gain(result.gain)))
-        if result.mp3 is not None:
-            self.note(
-                GAPLESS if result.mp3.comfortable else LITTLE_ROOM, "" if result.mp3.comfortable else "yellow"
-            )
+        if result.mp3 is not None and result.mp3.comfortable:
+            self.wrapped_note(GAPLESS)
+        elif result.mp3 is not None:
+            self.wrapped_note(LITTLE_ROOM, "yellow")
+        if result.mp3 is not None and result.mp3.snr is not None:
+            self.wrapped_note(COMPARE_SNR)
 
     def show_reveal(self, result: RevealResult) -> None:
         """Write the message to stdout and everything else to stderr, the protection line last."""

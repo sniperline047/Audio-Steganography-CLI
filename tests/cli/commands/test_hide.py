@@ -947,7 +947,10 @@ def test_a_message_with_little_room_to_spare_is_saved_with_a_warning(
     result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
     assert result.code == 0, result.errors
     assert "Level: 90 degrees\n" in result.output
-    assert "only with little room to spare. Another MP3 decoder may fail to read it." in result.errors
+    assert "only with little room to spare. Another MP3 decoder may fail to read it." in " ".join(
+        result.errors.split()
+    )
+    assert all(len(line) <= 80 for line in result.errors.splitlines())
 
 
 @pytest.mark.needs_formats
@@ -1002,7 +1005,14 @@ def test_an_mp3_input_gives_an_mp3_copy_with_an_algorithm_that_survives_it(
     assert result.code == 0, result.errors
     assert run("reveal", output).output == "map"
     if key == "phase":
-        assert "MP3: 160 kbps" in result.output
+        from audiosteg.core.mpeg_file import bitrate_like, measured_bitrate
+
+        measured = measured_bitrate(str(tmp_path / "song.mp3"))
+        assert measured is not None
+        expected = bitrate_like(measured, 22050, 64)
+        assert f"MP3: {expected} kbps" in result.output
+        shown = " ".join(result.errors.split())
+        assert f"The input MP3 has about {measured:.0f} kbps, so the copy uses {expected} kbps" in shown
 
 
 @pytest.mark.needs_formats
@@ -1031,3 +1041,83 @@ def test_a_lowered_volume_is_said_apart_from_the_snr(run: Any, monkeypatch: pyte
     assert result.code == 0, result.errors
     assert "Volume: lowered by 1.1 dB to avoid clipping" in result.output
     assert "made quieter" not in result.errors
+
+
+@pytest.mark.needs_formats
+def test_a_message_too_long_for_every_mp3_algorithm_does_not_suggest_lsb(run: Any, tmp_path: Path) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-m", "x" * 500, "-o", "long.mp3")
+    assert result.code == 1
+    shown = " ".join(result.errors.split())
+    assert "lsb" not in shown
+    assert "No algorithm that can be saved as MP3 holds it here." in shown
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+def test_a_message_too_long_for_spread_spectrum_suggests_phase_for_mp3(run: Any, tmp_path: Path) -> None:
+    result = run("hide", "sample_long", "-a", "spread_spectrum", "-m", "x" * 100, "-o", "long.mp3")
+    assert result.code == 1
+    assert "Use the algorithm phase, which can hold it" in " ".join(result.errors.split())
+
+
+@pytest.mark.needs_formats
+def test_a_sound_too_short_for_mp3_does_not_suggest_lsb(
+    run: Any, make_samples: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_samples(
+        "short.wav", [random.Random(1).randint(-9000, 9000) for _ in range(44_100)], frame_rate=44_100
+    )
+    result = run("hide", "short.wav", "-a", "spread_spectrum", "-m", "hi", "-o", "a.mp3")
+    assert result.code == 1
+    shown = " ".join(result.errors.split())
+    assert "too short" in shown and "lsb" not in shown
+    assert "No algorithm that can be saved as MP3 holds it here." in shown
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("key", ["echo", "spread_spectrum"])
+def test_a_rate_too_low_for_the_algorithm_suggests_phase_or_a_lossless_file(
+    run: Any, make_samples: Callable[..., Path], key: str
+) -> None:
+    make_samples("low.wav", [random.Random(1).randint(-9000, 9000) for _ in range(8000 * 30)])
+    result = run("hide", "low.wav", "-a", key, "-m", "hi", "-o", "a.mp3")
+    assert result.code == 1
+    assert result.errors.splitlines()[-1] == (
+        "Hide with phase, which can be saved at 64 kbps, or choose an output name that ends in .wav, "
+        ".flac, or .aiff."
+    )
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("bitrate", ["56", "64"])
+def test_every_bitrate_below_the_lowest_suggests_96_or_phase(run: Any, bitrate: str) -> None:
+    result = run("hide", "sample_long", "-a", "spread_spectrum", "-o", "a.mp3", "--bitrate", bitrate)
+    assert result.code == 1
+    assert result.errors.splitlines()[-1] == (
+        "Choose 96 kbps or more, or hide with phase, which can be saved at 64 kbps."
+    )
+
+
+@pytest.mark.needs_formats
+def test_a_bitrate_with_lsb_says_that_lsb_cannot_be_mp3(run: Any) -> None:
+    result = run("hide", "sample_long", "-a", "lsb", "-o", "a.wav", "--bitrate", "128")
+    assert result.code == 2
+    assert result.errors.startswith(
+        "Error: --bitrate is only for an MP3 output, and lsb cannot be saved as MP3. "
+        "Use phase, spread_spectrum, or echo for an MP3 output."
+    )
+
+
+@pytest.mark.parametrize("bitrate", ["١٢٨", "１２８", "128.0", " "])
+def test_a_bitrate_takes_only_ascii_digits(run: Any, bitrate: str) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-o", "a.mp3", "--bitrate", bitrate)
+    assert result.code == 2
+    assert "--bitrate needs a bitrate of MP3 files" in result.errors
+
+
+@pytest.mark.needs_formats
+def test_hide_says_that_compare_counts_mp3_too(run: Any) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
+    assert result.code == 0
+    assert "also counts what MP3 itself changes" in " ".join(result.errors.split())
+    assert all(len(line) <= 80 for line in result.errors.splitlines())

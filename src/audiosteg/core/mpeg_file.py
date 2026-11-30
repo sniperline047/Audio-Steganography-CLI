@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import io
+import os
 from functools import cache
 
-from audiosteg.core.audio_format import MP3, MP3_RATES
-from audiosteg.core.wav_io import MAX_DECODED_SIZE, AudioData
+from audiosteg.core.audio_format import ID3_HEADER_SIZE, MP3, MP3_RATES, detect_format, id3_size
+from audiosteg.core.wav_io import MAX_DECODED_SIZE, AudioData, measure_input
 from audiosteg.errors import UnsupportedFormatError
 
 DEFAULT_BITRATE = 192
@@ -15,6 +16,7 @@ PHASE_LOWEST_BITRATE = 64
 BLOCK_FRAMES = 1 << 16
 FULL_SCALE = 2.0**31
 PROBE_FRAMES = 4096
+ROUNDING = 1.05
 MPEG1_LEVELS = {
     320: 0.05,
     256: 0.2,
@@ -70,6 +72,35 @@ def allowed_bitrates(frame_rate: int, lowest: int = 0) -> list[int]:
     return sorted(kbps for kbps in compression_levels(frame_rate) if kbps >= lowest)
 
 
+def measured_bitrate(path: str) -> float | None:
+    """
+    Return the average bitrate of an MP3 file in kbps, without a tag at its start, or None for other files.
+
+    It is measured from the size of the file and the length of its sound, so it works for variable bitrates
+    too.
+    """
+    if detect_format(path) != MP3:
+        return None
+    with open(path, "rb") as source:
+        head = source.read(ID3_HEADER_SIZE)
+    size = measure_input(path)
+    seconds = size.samples / size.channels / size.frame_rate
+    if not seconds:
+        return None
+    return (os.path.getsize(path) - id3_size(head)) * 8 / seconds / 1000
+
+
+def bitrate_like(kbps: float, frame_rate: int, lowest: int = 0) -> int:
+    """
+    Return the lowest allowed bitrate at or above a measured one, or the highest allowed one.
+
+    A measured bitrate counts the tag frame and the padding of the encoder too, so it may be up to 5% above
+    the bitrate of the file.
+    """
+    usable = allowed_bitrates(frame_rate, lowest)
+    return next((rate for rate in usable if rate * ROUNDING >= kbps), usable[-1])
+
+
 def default_bitrate(frame_rate: int) -> int:
     """Return the usual bitrate, or the highest one if a sample rate cannot have it."""
     return max(kbps for kbps in compression_levels(frame_rate) if kbps <= DEFAULT_BITRATE)
@@ -93,15 +124,21 @@ def check_bitrate(kbps: int, frame_rate: int, lowest: int = 0, who: str = "MP3 f
         raise UnsupportedFormatError(f"MP3 files cannot have a sample rate of {frame_rate:,} Hz.")
     usable = allowed_bitrates(frame_rate, lowest)
     if not usable:
-        raise UnsupportedFormatError(
+        refusal = UnsupportedFormatError(
             f"At {frame_rate:,} Hz, MP3 files have at most {max(compression_levels(frame_rate))} kbps, "
             f"and {who} needs at least {lowest} kbps."
         )
+        if lowest > PHASE_LOWEST_BITRATE:
+            refusal.add_note(
+                f"Hide with phase, which can be saved at {PHASE_LOWEST_BITRATE} kbps, or choose an output "
+                "name that ends in .wav, .flac, or .aiff."
+            )
+        raise refusal
     if kbps not in usable:
         refusal = UnsupportedFormatError(
             f"At {frame_rate:,} Hz, {who} can be saved at {list_numbers(usable)} kbps, not {kbps:,}."
         )
-        if PHASE_LOWEST_BITRATE <= kbps < lowest:
+        if kbps < lowest and lowest > PHASE_LOWEST_BITRATE:
             refusal.add_note(
                 f"Choose {lowest} kbps or more, or hide with phase, which can be saved at "
                 f"{PHASE_LOWEST_BITRATE} kbps."

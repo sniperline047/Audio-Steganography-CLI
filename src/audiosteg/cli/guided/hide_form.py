@@ -1,5 +1,7 @@
 """The questions before a message is hidden."""
 
+import os
+
 from questionary import Choice
 
 from audiosteg.algorithms.registry import ALGORITHMS
@@ -14,9 +16,9 @@ from audiosteg.cli.commands.hide import (
     default_output,
     find_input,
     fitting_algorithms,
+    input_bitrate,
     largest_message,
 )
-from audiosteg.cli.errors import UsageError
 from audiosteg.cli.guided.equivalent import command_line, path_word
 from audiosteg.cli.guided.labels import algorithm_choice, own_file_hint
 from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
@@ -25,15 +27,28 @@ from audiosteg.cli.views import display_path
 from audiosteg.core import crypto
 from audiosteg.core.audio_format import MP3, MP3_MAX_CHANNELS, MP3_RATES, copy_name, has_soundfile
 from audiosteg.core.message_codec import message_to_bytes
-from audiosteg.core.mpeg_file import allowed_bitrates, default_bitrate
+from audiosteg.core.mpeg_file import DEFAULT_BITRATE, allowed_bitrates, default_bitrate
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.stego_file import saves_mp3
 from audiosteg.core.wav_io import AudioSize, measure_input
-from audiosteg.errors import CapacityError, MissingLibraryError
+from audiosteg.errors import CapacityError, MissingLibraryError, UnsupportedFormatError
 from audiosteg.utils.text import escape_text
 
 ALGORITHM_QUESTION = "Which algorithm?"
 FIRST_IF_UNSURE = "(arrow keys, then Enter; if you are not sure, use the first)"
+
+
+def mp3_name(word: str) -> str:
+    """Add .mp3 to a name without an ending, and refuse a name with another ending, after MP3 was chosen."""
+    extension = os.path.splitext(os.path.basename(word))[1]
+    if not extension:
+        return f"{word}.mp3"
+    if extension.lower() != ".mp3":
+        raise UnsupportedFormatError(
+            f"MP3 was chosen, but the name ends in {extension}. Give a name that ends in .mp3, "
+            "or go back and choose lossless."
+        )
+    return word
 
 
 class HideForm:
@@ -230,18 +245,23 @@ class HideForm:
         return True
 
     def ask_bitrate(self) -> bool:
-        """Ask for the bitrate of an MP3 copy. The usual one comes first."""
+        """Ask for the bitrate of an MP3 copy. One like that of an MP3 input, or the usual one, is first."""
         self.bitrate = None
         if not self.mp3:
             return False
-        usual = default_bitrate(self.size.frame_rate)
+        first = input_bitrate(self.input_file, self.size.frame_rate, self.algorithm)
+        if first is not None:
+            label = "like the input"
+        else:
+            first = default_bitrate(self.size.frame_rate)
+            label = "the usual" if first == DEFAULT_BITRATE else "the highest here"
         others = sorted(
-            set(allowed_bitrates(self.size.frame_rate, self.lowest_bitrate())) - {usual}, reverse=True
+            set(allowed_bitrates(self.size.frame_rate, self.lowest_bitrate())) - {first}, reverse=True
         )
         self.bitrate = self.prompter.choose(
             "Which MP3 bitrate?",
             [
-                Choice(f"{usual} kbps (the usual)", value=usual),
+                Choice(f"{first} kbps ({label})", value=first),
                 *(Choice(f"{kbps} kbps", value=kbps) for kbps in others),
             ],
             instruction="(higher keeps more of the sound and the message)",
@@ -256,14 +276,16 @@ class HideForm:
 
     def ask_output(self) -> bool:
         """Ask for the output file."""
-        self.output_word = self.prompter.file("Output file", self.default_name())
+        word = self.prompter.file("Output file", self.default_name())
+        if self.mp3:
+            word = mp3_name(word)
+        self.output_word = word
         mp3 = saves_mp3(ALGORITHMS[self.algorithm])
         self.output_file, self.overwrite = check_output(self.input_file, self.output_word, mp3=mp3)
         chosen = self.bitrate if self.mp3 else None
-        try:
-            self.bitrate = choose_bitrate(self.output_file, self.algorithm, self.size.frame_rate, chosen)
-        except UsageError:
-            self.bitrate = None
+        self.bitrate = choose_bitrate(
+            self.output_file, self.algorithm, self.size.frame_rate, chosen, self.input_file
+        )
         return True
 
     def ask_overwrite(self) -> bool:

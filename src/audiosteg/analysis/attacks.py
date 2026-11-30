@@ -479,7 +479,8 @@ ATTACKS = {
             320,
             "Save as MP3 at this constant bitrate (CBR) and read it back.",
             "MP3 rebuilds every sample from rounded frequencies, so the lowest bits come out at random and "
-            "every lsb message is lost. phase survived every sound measured, down to 64 kbps. "
+            "no lsb message is ever read (in 8-bit sound few bits change, but it is found damaged). "
+            "phase survived every sound measured, down to 64 kbps. "
             "spread_spectrum survived nearly every sound from 96 kbps, and echo hiding only some sounds. "
             "Below about 56 kbps the encoder cannot write the tag that keeps the sound in place, and those "
             "bitrates are refused.",
