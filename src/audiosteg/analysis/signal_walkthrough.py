@@ -65,6 +65,7 @@ class SignalWalkthrough:
     :param picture_block: The number of the block with the clearest result
     :param picture: How much that block matches its pattern when it is moved by each of SHIFTS frames,
         after the change (spread spectrum only)
+    :param carried: Whether the sound could carry bits at all. Silent pitches have no phase to turn.
     """
 
     letter: str
@@ -78,6 +79,7 @@ class SignalWalkthrough:
     chips: tuple[int, ...] = ()
     picture_block: int = 1
     picture: tuple[float, ...] = ()
+    carried: bool = True
 
     @property
     def right_bits(self) -> int:
@@ -86,7 +88,9 @@ class SignalWalkthrough:
 
     @property
     def read_back(self) -> str | None:
-        """Return the character that is read, or None if the bits that are read are not one."""
+        """Return the character that is read, or None if nothing was carried or the bits are no character."""
+        if not self.carried:
+            return None
         try:
             return bytes_to_message(bits_to_bytes(block.read_bit for block in self.blocks))
         except DamagedMessageError:
@@ -194,4 +198,6 @@ def walk_through_phase(path: str, letter: str, algorithm: PhaseCoding) -> Signal
         for block, (turned, largest) in zip(walkthrough.blocks, turns, strict=True)
     )
     clearest = max(blocks, key=lambda block: abs(block.score_after)).number
-    return replace(walkthrough, blocks=blocks, picture_block=clearest)
+    np = load_numpy()
+    carried = bool(np.abs(np.fft.rfft(before, axis=1)[:, algorithm.used]).any())
+    return replace(walkthrough, blocks=blocks, picture_block=clearest, carried=carried)

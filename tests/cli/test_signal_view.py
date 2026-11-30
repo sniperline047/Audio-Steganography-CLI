@@ -98,10 +98,33 @@ def test_a_result_that_was_made_quieter_says_so() -> None:
     )
 
 
-def test_some_wrong_bits_are_explained(run: Any, make_samples: Callable[..., Path]) -> None:
+def test_silence_has_no_phase_to_turn(run: Any, make_samples: Callable[..., Path]) -> None:
     make_samples("silent.wav", [0] * 4096)
     output = run("explain", "phase", "--file", "silent.wav").output
-    assert "Some bits were read wrong, which happens with sounds that are hard for this algorithm." in output
-    assert "echo" not in output.split("Step 5")[1].split("Strengths")[0]
-    assert "0 of 16 phases turned\n" in output
+    assert "there is no phase to turn: phase cannot carry bits here." in output
+    assert "Nothing could be hidden, so nothing is read." in output
+    assert "phases turned" not in output and "read right" not in output
+    fields = json.loads(run("explain", "phase", "--file", "silent.wav", "--json").output)
+    assert fields["read_back"] is None
+
+
+def test_some_wrong_bits_are_explained_without_echoes() -> None:
+    import io
+
+    from audiosteg.cli.signal_view import show_bits_read
+    from audiosteg.cli.views import View
+
+    read = "01101001"
+    blocks = tuple(
+        ScoredBlock(number, int(hidden), 0.0, 0.5 if bit == "1" else -0.5)
+        for number, (hidden, bit) in enumerate(zip("01101000", read, strict=True), start=1)
+    )
+    walkthrough = SignalWalkthrough("h", b"h", SampleFormat(1, 2, 8000), 0, False, 0.02, 1.0, blocks)
+    out = io.StringIO()
+    show_bits_read(View(out, io.StringIO(), plain=True), walkthrough, "Scores:")
+    assert (
+        "Some bits were read wrong, which happens with sounds that are hard for this algorithm."
+        in out.getvalue()
+    )
+    assert "echo" not in out.getvalue()
     assert SPREAD_SPECTRUM.pattern_from_passphrase and not PHASE.pattern_from_passphrase

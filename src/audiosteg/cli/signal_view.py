@@ -46,7 +46,10 @@ FLATTEN = (
     "First every pitch of the block is made equally loud (its spectrum is flattened), "
     "so that the loud notes of the tune do not drown the faint pattern."
 )
-ONLY_IN_PLACE = "It matches only where it was added: moved by a single frame, the pattern looks like noise."
+ONLY_IN_PLACE = (
+    "It matches most where it was added. Moved by even one frame, it matches only by chance, "
+    "about as much as noise does."
+)
 WAVES = (
     "A sound is a sum of waves of different pitches. Each wave has a size, how loud it is, "
     "and a phase: where in its swing it starts, like the hand of a clock."
@@ -55,18 +58,26 @@ TINY_PHASE = (
     "Tiny example, a wave of 4 frames: 0, 1, 0, -1 starts in the middle and goes up. "
     "A quarter turn later it is 1, 0, -1, 0: just as loud, but it starts at its top."
 )
-NO_CLICK = (
-    "Half of the pitches turn the other way, by a fixed list. If every pitch pointed the same way, "
-    "they would add up to a click at the start of each block."
+TARGETS = (
+    "Each pitch gets a target: its phase pointing a quarter turn forwards for 1, or backwards for 0. "
+    "Half of the pitches swap forwards and backwards, by a fixed list: if every pitch pointed the same "
+    "way, they would add up to a click at the start of each block."
 )
+NO_PHASE = (
+    "These blocks are silent at these pitches, so there is no phase to turn: phase cannot carry bits "
+    "here. Try a file with sound (--file)."
+)
+NOTHING_READ = "Nothing could be hidden, so nothing is read."
 FADE = (
     "The change fades in and out over {frames} frames at each end of a block, "
     "so the blocks join without clicks."
 )
-SAME_SIZE = (
-    "A phase turns only as far as needed, to at most {degrees:.0f}° from where it should point. "
-    "Mostly the phases change: the sizes stay, except where the fades below change them somewhat."
+CLOSE_ENOUGH = (
+    "A phase that is already within {degrees:.0f}° of its target stays as it is. Any other phase is "
+    "turned until it is {degrees:.0f}° from its target, so one that points far away turns by more "
+    "than {degrees:.0f}°, up to {largest:.0f}°."
 )
+SIZES = "Mostly the phases change: the sizes stay, except where the fades below change them somewhat."
 PHASE_SCORE = (
     "For each pitch: how far its phase points the way of 1, from -1 (backwards) to +1 (forwards). "
     "The average decides: above 0 means 1."
@@ -155,18 +166,23 @@ def show_turns(view: View, walkthrough: SignalWalkthrough, algorithm: PhaseCodin
     rate = walkthrough.format.frame_rate
     lowest = algorithm.first_bin * rate / algorithm.block_frames
     highest = (algorithm.first_bin + algorithm.bins - 1) * rate / algorithm.block_frames
+    uses = f"Each block uses {algorithm.bins} pitches, from {lowest:,.0f} Hz to {highest:,.0f} Hz here."
+    if not walkthrough.carried:
+        show_step(view, "Step 4: turn the phases of each block", uses, NO_PHASE)
+        return
+    distance = 90 - walkthrough.level
     show_step(
         view,
         "Step 4: turn the phases of each block",
-        f"Each block uses {algorithm.bins} pitches, from {lowest:,.0f} Hz to {highest:,.0f} Hz here.",
-        algorithm.how,
-        NO_CLICK,
-        SAME_SIZE.format(degrees=90 - walkthrough.level),
+        uses,
+        TARGETS,
+        CLOSE_ENOUGH.format(degrees=distance, largest=180 - distance),
         *[
             f"  {block.number}. hide {block.hidden_bit}: {block.turned} of {algorithm.bins} phases turned"
-            + (f", the most by {block.largest_turn:.0f}°" if block.turned else "")
+            + (f", by up to {block.largest_turn:.0f}°" if block.turned else "")
             for block in walkthrough.blocks
         ],
+        SIZES,
         FADE.format(frames=algorithm.fade_frames),
         *quieter(walkthrough),
     )
@@ -174,6 +190,9 @@ def show_turns(view: View, walkthrough: SignalWalkthrough, algorithm: PhaseCodin
 
 def show_phase_reading(view: View, walkthrough: SignalWalkthrough) -> None:
     """Show how the phases are read."""
+    if not walkthrough.carried:
+        show_step(view, "Step 5: read the phases", NOTHING_READ)
+        return
     show_step(view, "Step 5: read the phases", PHASE_SCORE)
     show_bits_read(view, walkthrough, "The average of every block, before and after:")
 
