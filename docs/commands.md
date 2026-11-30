@@ -41,7 +41,7 @@ audiosteg hide sample_long -a phase -m "Hello" -o map.mp3 --bitrate 128
 | `-p`, `--passphrase` | Ask for a passphrase, twice, and encrypt the message. With `spread_spectrum`, the passphrase also decides the patterns. `lsb_keyed` always asks in a terminal. Anywhere else it needs `--passphrase_file`. |
 | `--passphrase_file FILE` | Read the passphrase from a file |
 | `-o`, `--output` | The new file. A name that ends in `.flac` gives a FLAC file, `.aif`, `.aiff`, or `.aifc` an AIFF file, and `.mp3` an MP3 file with `echo`, `spread_spectrum`, or `phase` (the `lsb` family is refused, see [MP3 output](#mp3-output)). Any other name gives a WAV file, except other lossy formats, which are refused. The default is the name of the input with `.stego` in front of its ending, in the current folder: `song.stego.flac` for a FLAC file, `song.stego.aif` for `song.aif`, `song.stego.wav` for a WAV file, and for an MP3 file `song.stego.mp3` with `echo`, `spread_spectrum`, or `phase`, else `song.stego.wav`. |
-| `--bitrate KBPS` | The constant bitrate of an MP3 output, such as `128` or `128kbps` (default: 192, or the highest below it at a low sample rate). At least 96, or 64 with `phase`. Refused for any other output. With a quieter file, `hide` also says by how many dB the volume was lowered |
+| `--bitrate KBPS` | The constant bitrate of an MP3 output, such as `128` or `128kbps` (default: about the bitrate of an MP3 input, rounded up to one that MP3 files have, and `hide` says so; for other inputs 192, or the highest below it at a low sample rate). At least 96, or 64 with `phase`. Refused for any other output, and with an `lsb` algorithm, which cannot be saved as MP3. With a quieter file, `hide` also says by how many dB the volume was lowered |
 | `--force` | Replace an existing output file |
 
 An option with a value can also be written as one word, such as `--message=-text`. Do not join short options: `-p` must stand alone.
@@ -66,8 +66,13 @@ Encrypted: no, anyone can read the message
 MP3: 192 kbps, read back before saving
 Level: 5 degrees, the weakest that survived
 SNR: 23.7 dB (the change for the message)
-Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about 1,105 samples and loses the message.
+Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts
+the sound by about 1,105 samples and loses the message.
+The compare command also counts what MP3 itself changes, so it shows a lower SNR
+than this.
 ```
+
+`hide` adds that `compare` with the original shows a lower SNR, because it also counts what MP3 itself changes. A message too long for the chosen algorithm only suggests algorithms that can be saved as MP3 at that bitrate, or, if none can hold it, a longer file, a shorter message, or a lossless output.
 
 The `lsb` family is refused for MP3 output, before the message is asked for: `A message hidden with an lsb algorithm cannot be saved as MP3.`, with the advice to use `.wav`, `.flac`, or `.aiff`, or one of the three. So are a bitrate that the sample rate cannot have, such as 100 or 192 at 22,050 Hz, a sample rate that MP3 cannot have, and more than 2 channels. `spread_spectrum` (with or without `-p`) and `echo` at 64 kbps are refused with the advice to choose 96 kbps or more, or `phase`. `reveal`, `verify`, `inspect`, and `compare` read the result like any MP3 file. The bitrates, the measured levels, and why only gapless-aware decoders keep the message are in [MP3 output](file_format.md#mp3-output).
 
@@ -528,7 +533,7 @@ If the output is closed (for example, by a pipe such as `| head`), the code is 1
 - A message that does not fit is refused at once, and only algorithms that can hold it are offered.
 - `lsb_keyed` always asks for a passphrase. If no message is detected in a file, Reveal and Verify offer to try a passphrase with each of them (as `reveal -p` does), another file, `lsb_keyed`, or `spread_spectrum` with a passphrase (only where NumPy is installed). Long notes and commands are broken into lines of at most 80 columns. For `spread_spectrum`, the encryption choice says that only the passphrase can then find the message. After a passphrase that finds nothing, try another or go back.
 - If a passphrase does not open an `echo` or `phase` message, try another or look for a `lsb_keyed` or `spread_spectrum` message in the same file.
-- After `echo`, `spread_spectrum`, or `phase`, Hide asks whether to save the copy losslessly or as MP3, if the sound can be MP3 and `[formats]` is installed, and then for the bitrate, with the usual one first. The `lsb` family is never offered MP3. A name typed with `.mp3` gets the usual bitrate.
+- After `echo`, `spread_spectrum`, or `phase`, Hide asks whether to save the copy losslessly or as MP3, if the sound can be MP3 and `[formats]` is installed, and then for the bitrate, with the usual one first. The `lsb` family is never offered MP3. After MP3 was chosen, a name without an ending gets `.mp3`, and a name with another ending is asked for again. A name typed with `.mp3` after choosing lossless gets the usual bitrate. The first bitrate offered is one like that of an MP3 input, else 192 (the usual) or, where the sample rate cannot have 192, the highest there.
 - `echo`, `spread_spectrum`, and `phase` are offered if the file is long enough. If not, the program says that the sound is too short. Without NumPy, its hint in the menus starts with `Needs [signal].`, and choosing it says how to install it.
 - Compare asks whether to show three lines, everything, or what you choose. It then offers to play the sounds, if the system has a player.
 - After each action, it shows the command that does the same. The message and the passphrase are never part of it. A command is not shown if a file name or another answer has characters that a shell could change.

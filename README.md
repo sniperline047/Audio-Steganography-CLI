@@ -284,11 +284,14 @@ Encrypted: no, anyone can read the message
 MP3: 192 kbps, read back before saving
 Level: 5 degrees, the weakest that survived
 SNR: 23.7 dB (the change for the message)
-Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about 1,105 samples and loses the message.
+Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts
+the sound by about 1,105 samples and loses the message.
+The compare command also counts what MP3 itself changes, so it shows a lower SNR
+than this.
 Mischief managed.
 ```
 
-`map.mp3` is 923 KB; the same map as a WAV file is 3.4 MB. Choose the bitrate with `--bitrate 128`: 96 kbps or more, or 64 for `phase`. Honest again: `phase` survived MP3 on every sound measured, `spread_spectrum` on nearly every one, and `echo` needs a loud echo and still fails on some sounds, such as a steady tone. Details: [MP3 output](docs/file_format.md#mp3-output).
+`map.mp3` is 923 KB; the same map as a WAV file is 3.4 MB. `compare sample_long map.mp3` shows a lower SNR than `hide` does, because it also counts what MP3 itself changed. Choose the bitrate with `--bitrate 128`: 96 kbps or more, or 64 for `phase`. Start from an MP3 file and the copy gets about its bitrate, so it doesn't grow. Honest again: `phase` survived MP3 on every sound measured, `spread_spectrum` on nearly every one, and `echo` needs a loud echo and still fails on some sounds, such as a steady tone. Details: [MP3 output](docs/file_format.md#mp3-output).
 
 An MP3 file can also be the tune you start from: `audiosteg hide song.mp3 -m "Hi"` reads it and saves `song.stego.wav`, and with `-a phase` it saves `song.stego.mp3`.
 

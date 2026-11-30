@@ -189,7 +189,7 @@ The whole table for `sample_long` takes a few seconds; with a passphrase longer,
 
 ## MP3
 
-`--with mp3:64kbps` to `--with mp3:320kbps` on the same six sounds, with the oath, hidden as `hide` hides it in a WAV file (`echo` from its weakest level, 20%). The table is measured twice on `sample_long` with the same results. Each cell says `echo` / `spread_spectrum` / `phase`, and the share of hidden bits that changed is in brackets for `echo`:
+`--with mp3:64kbps`, `96kbps`, `128kbps`, `160kbps`, `192kbps`, and `320kbps` on the same six sounds, with the oath, hidden as `hide` hides it in a WAV file (`echo` from its weakest level, 20%). The table is measured twice on `sample_long` with the same results. Each cell says `echo` / `spread_spectrum` / `phase`, and the share of hidden bits that changed is in brackets for `echo`:
 
 | Bitrate | `sample_long` | speech | music | tone | quiet | white |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -200,7 +200,7 @@ The whole table for `sample_long` takes a few seconds; with a passphrase longer,
 | 192 kbps | dmg (7%) / ok / ok | dmg (5%) / ok / ok | dmg (6%) / ok / ok | -- (14%) / ok / ok | dmg (7%) / ok / ok | ok (1%) / ok / ok |
 | 320 kbps | dmg (5%) / ok / ok | dmg (5%) / ok / ok | -- (6%) / ok / ok | -- (12%) / ok / ok | dmg (6%) / ok / ok | ok (2%) / ok / ok |
 
-`spread_spectrum` with a passphrase gave the same answers as without one. Every `lsb` message was lost at every bitrate on every sound, with 42 to 58% of its bits changed: as good as random. So was every `lsb_keyed` message.
+`spread_spectrum` with a passphrase gave the same answers as without one. Every `lsb` message was lost at every bitrate on every sound, with 42 to 58% of its bits changed: as good as random. So was every `lsb_keyed` message. These sounds have 16 bits. In 8-bit sound, one step is 256 times larger than MP3's rounding, so only a few hidden bits may change (2% in a check), and the message is found damaged; it is still never read.
 
 **What the numbers say.** MP3 rebuilds every sample from rounded frequency bands: on `sample_long` at 128 kbps the samples come back a median of 84 steps off, so the lowest bit is right only half the time, which is chance, and every `lsb` message is lost. `phase` survived every sound at every bitrate, with at most 2% of its bits changed. `spread_spectrum` survived every sound from 96 kbps; at 64 kbps it lost the quiet sound, whose faint pattern sinks under what the encoder discards. `spread_spectrum` survives because each bit is a vote of 1,024 samples, and the rounding of so many samples averages out. `phase` survives best because its strong pitches between 2.8 and 5.3 kHz are kept precisely, phase included. `echo` at its weakest level survived only white noise. Its echo is quiet enough that the encoder smooths most of it away, and 5 to 17% of its bits change, which is more than its error correction can repair. A stronger echo survives more often, which is why `hide` starts `echo` at 30% for MP3 output; see [MP3 output](file_format.md#mp3-output).
 

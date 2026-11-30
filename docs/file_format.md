@@ -379,7 +379,7 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 
 ### Bitrate
 
-The file has a constant bitrate (CBR): every second takes the same number of bits. Variable bitrates (VBR) are not offered. `--bitrate` chooses it, and the default is 192 kbps, or the highest below it where the sample rate cannot have 192. The bitrates are those of MP3 itself:
+The file has a constant bitrate (CBR): every second takes the same number of bits. Variable bitrates (VBR) are not offered. `--bitrate` chooses it. Without it, an MP3 input gives a copy at about its own bitrate: the average bitrate of the input (its size without a tag at the start, over its length), rounded up to the next bitrate below (allowing 5% for the tag frame and padding), and at least the lowest of the algorithm. So a 55 kbps input with `PHASE` gives 56 kbps, not a copy 3.5 times larger; `hide` says which bitrate it used and why. Any other input gets 192 kbps, or the highest below it where the sample rate cannot have 192. A `--bitrate` that no MP3 file can have, or that is not written in ASCII digits, is wrong usage (exit code 2). The bitrates are those of MP3 itself:
 
 | Sample rate | Bitrates (kbps) |
 | --- | --- |
@@ -387,7 +387,7 @@ The file has a constant bitrate (CBR): every second takes the same number of bit
 | 16,000, 22,050, and 24,000 Hz | 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160 |
 | 8,000, 11,025, and 12,000 Hz | 8, 16, 24, 32, 40, 48, 56, 64 |
 
-`hide` allows 96 kbps and up, and 64 kbps for `PHASE`, which survived it on every sound measured. So at 22,050 Hz it can use 96 to 160 kbps, and below 16,000 Hz only `PHASE` at 64. Other sample rates, such as 96,000 Hz, and more than 2 channels cannot be MP3 and are refused before the message is asked for. MP3 always decodes to 16-bit samples, whatever the input had.
+`hide` allows 96 kbps and up, and 64 kbps for `PHASE`, which survived it on every sound measured. So at 22,050 Hz it can use 96 to 160 kbps, and below 16,000 Hz only `PHASE` at 64: `ECHO` and `SPREAD_SPECTRUM` there are refused with the advice to use `PHASE` or a lossless output. A bitrate below the lowest of the algorithm, such as 56 or 64 with `SPREAD_SPECTRUM`, is refused with the advice to choose 96 or more, or `PHASE`. Other sample rates, such as 96,000 Hz, and more than 2 channels cannot be MP3 and are refused before the message is asked for. MP3 always decodes to 16-bit samples, whatever the input had.
 
 libsndfile does not take a bitrate. It takes a compression level from 0 to 1 (1 itself is refused, so 0.99 is the top) and turns it into one of the bitrates above. `core/mpeg_file.py` keeps a level from the middle of the range that gives each bitrate, measured with libsndfile 1.2.2, and a test reads the bitrate back from the header of the first frame at every sample rate.
 
@@ -408,7 +408,7 @@ MP3 decoders differ a little, and an encoder decides what to throw away from the
 
 The first level that passes is saved, and `hide` says the bitrate, the level, and the SNR of the change for the message, measured before the encoder. If a level reads back exactly but only with strain of 0.5 or more, the strongest such level is saved with a warning that another decoder may fail. If no level reads back, nothing is saved.
 
-A loud sound can be made quieter as a whole, so that the change does not clip, as for WAV. The SNR then compares the change with the original at that lower volume, so that the quieter file does not count as part of the message, and `hide` says separately by how many dB the volume was lowered. The encoder can still overshoot the loudest samples by a little, so a few of them may clip when the MP3 file is decoded; the check above reads the decoded sound, so it covers that.
+A loud sound can be made quieter as a whole, so that the change does not clip, as for WAV. The SNR then compares the change with the original at that lower volume, so that the quieter file does not count as part of the message, and `hide` says separately by how many dB the volume was lowered. `compare` with the original shows a lower SNR than `hide`, because it also counts what MP3 itself changed; `hide` says so. The encoder can still overshoot the loudest samples by a little, so a few of them may clip when the MP3 file is decoded; the check above reads the decoded sound, so it covers that.
 
 | Algorithm | Levels for MP3 |
 | --- | --- |
