@@ -12,7 +12,7 @@ import pytest
 from audiosteg.core import crypto
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import build_container
-from audiosteg.core.stego_file import check_capacity, decode, encode
+from audiosteg.core.stego_file import check_capacity, count_bytes, decode, encode
 from audiosteg.errors import (
     CapacityError,
     DamagedMessageError,
@@ -79,7 +79,9 @@ def carrier(length: int, message: bytes = b"", checksum: bytes | None = None) ->
 )
 def test_capacity_limits(samples: int, algorithm: Algorithm, encrypted: bool, capacity: int) -> None:
     check_capacity(capacity, samples, algorithm, encrypted)
-    with pytest.raises(CapacityError, match=f"needs {capacity + 1} bytes .* hold {capacity} bytes"):
+    with pytest.raises(
+        CapacityError, match=f"needs {count_bytes(capacity + 1)} .* hold {count_bytes(capacity)}\\."
+    ):
         check_capacity(capacity + 1, samples, algorithm, encrypted)
 
 

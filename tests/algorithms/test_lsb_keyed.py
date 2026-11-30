@@ -14,6 +14,7 @@ from audiosteg.algorithms.detection import detect
 from audiosteg.algorithms.lsb_keyed import LSB_KEYED
 from audiosteg.analysis.inspection import inspect
 from audiosteg.core import crypto
+from audiosteg.core.stego_file import count_bytes
 
 KNOWN_FILE = "228b414ad7a527e1107b4cdcc36ebee5ddb79bb21cd9c615bd3eda6c8eae6a59"
 SHAPES = [(1, 1), (2, 1), (3, 1), (4, 1), (1, 2), (2, 2), (3, 2), (4, 2), (2, 5)]
@@ -188,7 +189,7 @@ def test_the_exact_capacity(
     output = tmp_path / "output.wav"
     for spare in (0, 1, 7):
         source = make_wav(frames=bytes(samples + spare))
-        with pytest.raises(CapacityError, match=f"can hold {length} bytes"):
+        with pytest.raises(CapacityError, match=f"can hold {count_bytes(length)}"):
             encode(str(source), str(output), "x" * (length + 1), LSB_KEYED, passphrase="key")
         encode(str(source), str(output), "x" * length, LSB_KEYED, passphrase="key", overwrite=True)
         assert decode(str(output), passphrase="key") == "x" * length

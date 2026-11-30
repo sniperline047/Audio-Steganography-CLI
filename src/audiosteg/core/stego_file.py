@@ -105,10 +105,16 @@ def check_capacity(
         ):
             kind = "empty encrypted message" if encrypted else "empty message"
             raise CapacityError(f"The audio file is too short for this algorithm, even for an {kind}.")
+        room = count_message_bytes(samples, algorithm, encrypted, channels)
         raise CapacityError(
-            f"The message is too large: it needs {message_length} bytes and the audio file "
-            f"can hold {count_message_bytes(samples, algorithm, encrypted, channels)} bytes."
+            f"The message is too large: it needs {count_bytes(message_length)} and the audio file "
+            f"can hold {count_bytes(room)}."
         )
+
+
+def count_bytes(count: int) -> str:
+    """Return a number of bytes in words, such as 1 byte or 2 bytes."""
+    return f"{count:,} byte" if count == 1 else f"{count:,} bytes"
 
 
 def check_key(algorithm: Algorithm | SignalAlgorithm, passphrase: str | None) -> None:

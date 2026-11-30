@@ -24,6 +24,8 @@ def describe_message(message: FoundMessage) -> str:
 
 def describe_estimate(capacity: Capacity) -> str:
     """Describe how much an algorithm may be able to hide, if the sound decides it."""
+    if capacity.empty_only:
+        return "an empty message only. Not every sound works."
     if capacity.plain == 0:
         return "none, the sound is too short"
     plain = count_word(capacity.plain, "byte")

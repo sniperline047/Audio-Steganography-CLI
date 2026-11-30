@@ -8,7 +8,7 @@ from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.samples import BLOCK_BYTES, SampleFormat, is_complete, read_format
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.signal_algorithm import SignalAlgorithm
-from audiosteg.core.stego_file import count_message_bytes, read_header
+from audiosteg.core.stego_file import count_message_bytes, message_fits, read_header
 from audiosteg.core.wav_io import AudioSize, measure_input, open_pcm_wav
 from audiosteg.errors import DamagedMessageError, UnsupportedFormatError
 
@@ -20,6 +20,7 @@ class Capacity:
 
     :param always_encrypted: Whether the algorithm cannot hide a plain message, so that plain is 0
     :param at_most: Whether the sound decides how much really fits, so that this is no promise
+    :param empty_only: Whether only an empty plain message may fit, for an algorithm for blocks
     """
 
     algorithm: str
@@ -27,6 +28,7 @@ class Capacity:
     encrypted: int
     always_encrypted: bool = False
     at_most: bool = False
+    empty_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,9 @@ def inspect(path: str) -> Inspection:
             count_message_bytes(samples, algorithm, True, channels),
             algorithm.keyed,
             isinstance(algorithm, SignalAlgorithm),
+            isinstance(algorithm, SignalAlgorithm)
+            and count_message_bytes(samples, algorithm, False, channels) == 0
+            and message_fits(0, samples, algorithm, False, channels),
         )
         for key, algorithm in ALGORITHMS.items()
     ]

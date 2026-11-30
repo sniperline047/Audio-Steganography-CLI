@@ -9,6 +9,7 @@ import pytest
 
 from audiosteg import decode, encode
 from audiosteg.algorithms.lsb_four import LSB_4
+from audiosteg.core.stego_file import count_bytes
 from audiosteg.errors import CapacityError, DamagedMessageError, StegoError
 
 CONTAINER = bytes.fromhex("4153544701000000000348c3a9a411cc3b")
@@ -67,7 +68,7 @@ def test_the_exact_capacity(
     make_wav: Callable[..., Path], tmp_path: Path, samples: int, capacity: int
 ) -> None:
     source, output = make_wav(frames=bytes(samples)), tmp_path / "output.wav"
-    with pytest.raises(CapacityError, match=f"can hold {capacity} bytes"):
+    with pytest.raises(CapacityError, match=f"can hold {count_bytes(capacity)}"):
         encode(str(source), str(output), "x" * (capacity + 1), LSB_4)
     encode(str(source), str(output), "x" * capacity, LSB_4)
     assert decode(str(output)) == "x" * capacity

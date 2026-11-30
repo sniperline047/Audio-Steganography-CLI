@@ -136,9 +136,14 @@ def advise(request: HideRequest) -> str:
     if request.input_file == SAMPLE_FILE and message_fits(
         length, long.samples, algorithm, encrypted, long.channels
     ):
-        advice = f"Use the longer included tune, {LONG_SAMPLE_WORD}, which is long enough. {advice}"
+        duration = long.samples / long.channels / long.frame_rate
+        advice = (
+            f"The longer included tune, {LONG_SAMPLE_WORD} ({duration:.1f} s at {long.frame_rate:,} Hz), "
+            f"is long enough. {advice}"
+        )
     return (
-        f"With {request.algorithm}, this message needs at least {seconds:.1f} s of sound like this. {advice}"
+        f"With {request.algorithm}, a message this long would need at least {seconds:.1f} s of sound "
+        f"at {size.frame_rate:,} Hz. {advice}"
     )
 
 

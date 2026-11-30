@@ -43,8 +43,8 @@ def test_a_sound_that_is_too_short_for_echoes_is_explained(run: Any, tmp_path: P
     assert (result.code, result.output) == (1, "")
     assert result.errors == (
         "Error: The audio file is too short for this algorithm, even for an empty message. "
-        "With echo, this message needs at least 18.9 s of sound like this. "
-        "Use the longer included tune, sample_long, which is long enough. "
+        "With echo, a message this long would need at least 18.9 s of sound at 22,050 Hz. "
+        "The longer included tune, sample_long (38.4 s at 44,100 Hz), is long enough. "
         "Use the algorithm lsb, which can hold it, or a longer audio file.\n"
     )
     assert os.listdir(tmp_path) == []
@@ -351,7 +351,7 @@ def test_the_largest_message_fits_and_one_byte_more_does_not(
     words += ["--passphrase_file", key_file] if encrypted else []
     refused = run(*words, stdin=b"x" * (limit + 1))
     assert (refused.code, output.exists()) == (1, False)
-    assert f"can hold {limit} bytes" in refused.errors
+    assert f"can hold {limit:,} bytes" in refused.errors
     assert run(*words, stdin=b"x" * limit).code == 0
     assert decode(str(output), passphrase=passphrase) == "x" * limit
 
