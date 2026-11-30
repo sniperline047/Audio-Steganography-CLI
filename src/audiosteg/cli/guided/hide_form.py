@@ -17,7 +17,7 @@ from audiosteg.cli.commands.hide import (
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
 from audiosteg.cli.guided.labels import algorithm_choice
-from audiosteg.cli.guided.prompter import GoBack, Prompter, Step
+from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.passphrase import ask_new_passphrase
 from audiosteg.cli.views import display_path
 from audiosteg.core import crypto
@@ -111,11 +111,12 @@ class HideForm:
         keys = self.fitting(encrypted=False)
         short = self.too_short()
         if len(keys) + len(short) < len(ALGORITHMS):
-            self.prompter.view.note(
-                f"The message is too large for some algorithms. These can hold it: {', '.join(keys)}."
+            note(
+                self.prompter.view,
+                f"The message is too large for some algorithms. These can hold it: {', '.join(keys)}.",
             )
         if short:
-            self.prompter.view.note(f"The sound is too short for {', '.join(short)}.")
+            note(self.prompter.view, f"The sound is too short for {', '.join(short)}.")
         self.algorithm = self.prompter.choose(
             ALGORITHM_QUESTION, [algorithm_choice(key) for key in keys], instruction=FIRST_IF_UNSURE
         )
@@ -123,6 +124,13 @@ class HideForm:
         if self.is_keyed():
             crypto.check_available()
         return True
+
+    def passphrase_hint(self) -> str | None:
+        """Say what a passphrase does besides encrypting, if it does more."""
+        algorithm = ALGORITHMS[self.algorithm]
+        if isinstance(algorithm, SignalAlgorithm) and algorithm.pattern_from_passphrase:
+            return f"With {self.algorithm}, only the passphrase can find the message."
+        return None
 
     def is_keyed(self) -> bool:
         """Say whether the chosen algorithm always encrypts."""
@@ -136,13 +144,17 @@ class HideForm:
         try:
             crypto.check_available()
         except MissingLibraryError as error:
-            self.prompter.view.note(f"The message will not be encrypted. {error}")
+            note(self.prompter.view, f"The message will not be encrypted. {error}")
             return False
         self.encrypted = self.prompter.choose(
             "Encrypt the message?",
             [
                 Choice("No, anyone with the file can read it", value=False),
-                Choice("Yes, with a passphrase (it cannot be recovered)", value=True),
+                Choice(
+                    "Yes, with a passphrase (it cannot be recovered)",
+                    value=True,
+                    description=self.passphrase_hint(),
+                ),
             ],
         )
         if self.encrypted:

@@ -167,3 +167,13 @@ def test_a_terminal_that_is_not_a_console_gets_the_help(run: Any, monkeypatch: p
     assert (result.code, result.output) == (2, "")
     assert "usage: audiosteg" in result.errors
     assert "Error: The guided mode needs a terminal. Choose a command instead." in result.errors
+
+
+def test_a_note_is_split_between_words_into_lines_of_80_columns() -> None:
+    from audiosteg.cli.guided.prompter import fit_lines
+
+    text = "No message was detected. lsb_keyed or spread_spectrum may have made this file with a passphrase."
+    lines = fit_lines(text)
+    assert all(len(line) <= 80 for line in lines) and " ".join(lines) == text
+    assert fit_lines("x" * 90 + " y") == ["x" * 90, "y"]
+    assert fit_lines("") == [""]

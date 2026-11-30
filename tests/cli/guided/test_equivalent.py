@@ -55,3 +55,26 @@ def test_a_path_is_never_an_option_or_the_sample(path: str) -> None:
 @pytest.mark.parametrize("path", ["sample.wav", "a/sample", "a-b", "/x"])
 def test_other_paths_stay_as_they_are(path: str) -> None:
     assert path_word(path) == path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows commands stay on one line")
+def test_a_long_command_is_broken_between_words() -> None:
+    from audiosteg.cli.guided.equivalent import command_lines
+
+    command = command_line(
+        "audiosteg",
+        "hide",
+        "a" * 40 + ".wav",
+        "-a",
+        "spread_spectrum",
+        "-o",
+        "my folder/" + "b" * 50 + ".wav",
+    )
+    assert command is not None
+    lines = command_lines(command)
+    assert lines[0] == "The same as a command:"
+    assert all(len(line) <= 80 for line in lines)
+    assert all(line.endswith(" \\") for line in lines[1:-1])
+    joined = " ".join(line.removesuffix("\\").strip() for line in lines[1:])
+    assert shlex.split(joined) == shlex.split(command)
+    assert command_lines("audiosteg hide sample") == ["The same as a command: audiosteg hide sample"]

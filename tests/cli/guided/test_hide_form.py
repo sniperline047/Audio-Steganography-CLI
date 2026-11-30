@@ -30,7 +30,22 @@ OUTPUT = "Output file [input.stego.wav]:"
 ENCRYPTION = "Encrypt the message?"
 PLAIN, ENCRYPTED = (ENCRYPTION, ENTER), (ENCRYPTION, DOWN + ENTER)
 OVERWRITE = "input.stego.wav already exists. Overwrite it?"
-COMMAND = re.compile("The same as a command: (.*)")
+
+
+def shown_command(text: str) -> str | None:
+    """Return the command that the guided mode shows, joined again if it is broken into lines."""
+    parts = text.split("The same as a command:", 1)
+    if len(parts) < 2:
+        return None
+    lines = parts[1].splitlines()
+    if lines[0].strip():
+        return lines[0].strip()
+    words = []
+    for line in lines[1:]:
+        words.append(line.strip().removesuffix("\\").strip())
+        if not line.rstrip().endswith("\\"):
+            break
+    return " ".join(words)
 
 
 def message(text: str) -> tuple[str, str]:
@@ -128,7 +143,7 @@ def test_a_passphrase_is_forgotten_when_encryption_is_not_wanted_anymore(
         (OUTPUT, ENTER),
     )
     assert "no, anyone can read the message" in result.text
-    assert " -p" not in COMMAND.search(result.text)[1]
+    assert " -p" not in shown_command(result.text)
     assert decode(str(tmp_path / "input.stego.wav")) == "hidden"
 
 
@@ -174,7 +189,7 @@ def test_another_input_file_replaces_the_sample(
         PLAIN,
         ("Output file [sample.stego.wav]:", ENTER),
     )
-    assert COMMAND.search(result.text)[1] == "audiosteg hide sample -a lsb -o sample.stego.wav"
+    assert shown_command(result.text) == "audiosteg hide sample -a lsb -o sample.stego.wav"
     sample, copied = Path(hide.SAMPLE_FILE), tmp_path / "sample.stego.wav"
     assert copied.stat().st_size == sample.stat().st_size
 
@@ -316,7 +331,7 @@ def test_the_suggested_command_does_the_same(
         cwd=folders[0],
     )
     assert result.code == 0
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert "my message" not in command and "sésame" not in command
     words = words_of(command)
     assert ("--force" in words) is existing
@@ -343,7 +358,7 @@ def test_a_name_that_cannot_be_shown_leaves_the_command_out(
     )
     assert result.code == 0
     assert "The same command cannot be shown" in result.text
-    assert COMMAND.search(result.text) is None
+    assert shown_command(result.text) is None
     assert "gpj\\u202e.wav" in result.text
 
 
@@ -492,7 +507,7 @@ def test_a_keyed_algorithm_asks_for_a_passphrase_and_not_whether_to_encrypt(
     )
     assert result.code == 0
     assert decode(str(tmp_path / "input.stego.wav"), passphrase="sésame") == "hidden"
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert command == "audiosteg hide input.wav -a lsb_keyed -o input.stego.wav -p"
     again = run(
         *words_of(command)[1:],
@@ -531,7 +546,7 @@ def test_an_echo_is_hidden_and_the_command_does_the_same(
     output = tmp_path / "input.stego.wav"
     assert decode(str(output)) == "hidden"
     written = output.read_bytes()
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert command == "audiosteg hide input.wav -a echo -o input.stego.wav"
     assert run(*words_of(command)[1:], "--force", stdin=b"hidden").code == 0
     assert output.read_bytes() == written
@@ -553,7 +568,9 @@ def test_a_sound_that_is_too_short_for_echoes_is_not_called_a_large_message(
     assert "echo: " not in result.text
     result = guide(START, SAMPLE, message("Hi"), ("Which algorithm?", CTRL_C), leave=False)
     assert "The sound is too short for echo, spread_spectrum." in result.text
-    assert "too large for some algorithms. These can hold it: lsb, lsb_2, lsb_4, lsb_matching," in result.text
+    assert "too large for some algorithms. These can hold it: lsb, lsb_2, lsb_4, lsb_matching," in " ".join(
+        result.text.split()
+    )
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x" * 600), ("Which algorithm?", CTRL_C), leave=False)
     assert "The message is too large for some algorithms. These can hold it: lsb, " in result.text
@@ -572,7 +589,7 @@ def test_the_longer_sample_holds_an_echo_message(
     written = tmp_path / "sample_long.stego.wav"
     assert decode(str(written)) == "hidden"
     content = written.read_bytes()
-    command = COMMAND.search(result.text)[1]
+    command = shown_command(result.text)
     assert command == "audiosteg hide sample_long -a echo -o sample_long.stego.wav"
     assert run(*words_of(command)[1:], "--force", stdin=b"hidden").code == 0
     assert written.read_bytes() == content

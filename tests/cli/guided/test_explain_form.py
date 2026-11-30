@@ -68,7 +68,7 @@ def test_the_command_really_does_the_same(guide: Any, run: Any, letter: str) -> 
 def test_a_character_that_cannot_be_shown(guide: Any) -> None:
     result = guide(EXPLAIN, (ALGORITHM, ENTER), (LETTER, f"‮{ENTER}"))
     assert "The character '\\u202e' is 3 bytes" in result.text
-    assert "another answer has unusual characters" in result.text
+    assert "another answer has unusual characters" in " ".join(result.text.split())
 
 
 def test_a_wrong_answer_is_asked_again(guide: Any) -> None:

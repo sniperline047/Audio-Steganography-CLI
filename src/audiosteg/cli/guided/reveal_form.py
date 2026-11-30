@@ -13,7 +13,7 @@ from audiosteg.cli.commands.reveal import (
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
 from audiosteg.cli.guided.labels import algorithm_choice
-from audiosteg.cli.guided.prompter import GoBack, Prompter, Step
+from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.results import RevealResult
 from audiosteg.core import crypto
 from audiosteg.core.signal_algorithm import SignalAlgorithm
@@ -55,7 +55,7 @@ class RevealForm:
         if self.detected:
             return False
         maybe = f"No message was detected. {passphrase_words()} may have made this file with a passphrase."
-        self.prompter.view.note(" ".join([maybe, *not_checked(undetectable_here())]))
+        note(self.prompter.view, " ".join([maybe, *not_checked(undetectable_here())]))
         key = self.prompter.choose(
             UNDETECTED_QUESTION,
             [
@@ -82,7 +82,7 @@ class RevealForm:
             except NoMessageError as error:
                 self.prompter.view.show_error(error, None, 1)
                 for sentence in not_checked(undetectable_here()):
-                    self.prompter.view.note(sentence)
+                    note(self.prompter.view, sentence)
                 self.prompter.choose("What next?", [Choice(TRY_ANOTHER)])
             except WrongPassphraseError as error:
                 if self.hidden.algorithm is None or not isinstance(

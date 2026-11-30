@@ -226,7 +226,7 @@ def test_a_passphrase_that_finds_nothing_names_what_was_not_looked_for(
     after = result.text.split("Error: No hidden message was found with this passphrase.")[1]
     assert (
         "Messages of echo, spread_spectrum, and phase cannot be detected here, because NumPy is missing."
-        in after
+        in " ".join(after.split())
     )
 
 
@@ -294,7 +294,7 @@ def test_enter_for_a_file_without_a_message_asks_for_another_file(
     result = guide(REVEAL, file("nothing.wav"), OTHER_FILE, file("plain.wav"))
     assert (result.code, "Passphrase:" in result.text) == (0, False)
     maybe = f"No message was detected. {passphrase_words()} may have made this file with a passphrase."
-    assert maybe in result.text
+    assert maybe in " ".join(result.text.split())
     assert "\nplain message\n" in result.text
 
 
@@ -349,3 +349,17 @@ def test_only_what_can_look_here_is_offered_for_an_undetected_message(
     assert "No message was detected. lsb_keyed may have made this file with a passphrase." in result.text
     assert "lsb_keyed: " in result.text
     assert "spread_spectrum: " not in result.text
+
+
+@pytest.mark.parametrize("missing", [(), ("no_numpy",)])
+def test_every_note_about_an_undetected_message_fits_in_80_columns(
+    request: pytest.FixtureRequest, guide: Any, make_wav: Callable[..., Path], missing: tuple[str, ...]
+) -> None:
+    for fixture in missing:
+        request.getfixturevalue(fixture)
+    make_wav(name="nothing.wav")
+    result = guide(REVEAL, file("nothing.wav"), (UNDETECTED, CTRL_C), leave=False)
+    start = result.text.index("No message was detected.")
+    notes = result.text[start : result.text.index("? How was it hidden?", start)]
+    lines = [line for line in notes.splitlines() if line.strip()]
+    assert len(lines) >= 2 and all(len(line) <= 80 for line in lines)
