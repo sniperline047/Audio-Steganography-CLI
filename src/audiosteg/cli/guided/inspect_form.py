@@ -18,7 +18,7 @@ class InspectForm:
 
     def ask_file(self) -> bool:
         """Ask for the file."""
-        self.word = option_safe(self.prompter.file(f"WAV file ({SAMPLE_HELP})", self.default_file))
+        self.word = option_safe(self.prompter.file(f"Audio file ({SAMPLE_HELP})", self.default_file))
         return True
 
     def steps(self) -> list[Step]:

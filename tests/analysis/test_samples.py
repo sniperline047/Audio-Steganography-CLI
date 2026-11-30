@@ -119,7 +119,7 @@ def test_every_property_that_differs_is_named(
     with pytest.raises(UnsupportedFormatError) as error, open_pair(*paths):
         pass
     assert str(error.value) == f"The files cannot be compared. {reason}"
-    assert error.value.__notes__ == ["Compare a WAV file with the copy of it that hide made."]
+    assert error.value.__notes__ == ["Compare an audio file with the copy of it that hide made."]
 
 
 @pytest.mark.parametrize("name", ["original", "encoded"])

@@ -13,6 +13,7 @@ from conftest import ALL
 from audiosteg import decode, encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.cli.parser import COMMANDS, follows_play, join_play_value
+from audiosteg.core.other_formats import has_soundfile
 
 PASSPHRASE_HELP = "-p takes no value: it asks for the passphrase."
 
@@ -119,11 +120,40 @@ def test_help_is_text_everywhere(run: Any, command: str | None) -> None:
     assert run(*words, "--help", "--json").output.startswith("usage: ")
 
 
+def run_example(run: Any, line: str, tmp_path: Path, command: str | None) -> None:
+    """Run one example of a help text and check that it works."""
+    (tmp_path / "letter.txt").write_text("Hello")
+    (tmp_path / "key.txt").write_text("sesame")
+    key = {"passphrase": "sesame"} if "--passphrase_file" in line else {}
+    for name in ("song.stego.wav", "sample.stego.wav"):
+        (tmp_path / name).unlink(missing_ok=True)
+        if command != "hide" and "audiosteg hide" not in line:
+            encode(str(tmp_path / "song.wav"), str(tmp_path / name), "Hello", LSB, **key)
+    example = re.split(" {2,}| > ", line.strip())[0]
+    piped = example.startswith("printf")
+    words = shlex.split(example.split(" | ")[-1])
+    if words == ["audiosteg"]:
+        return
+    assert words[0] == "audiosteg"
+    asks = "-p" in words
+    result = run(
+        *words[1:],
+        stdin=b"Hello\n" if not piped else b"Hello",
+        hidden=("sesame", "sesame") if asks else (),
+        terminals=ALL if asks else (),
+    )
+    assert result.code == 0, line
+
+
 @pytest.mark.needs_crypto
 @pytest.mark.usefixtures("fast_scrypt")
 @pytest.mark.parametrize("command", [None, *COMMANDS])
 def test_the_examples_in_the_help_work(
-    run: Any, make_wav: Callable[..., Path], tmp_path: Path, command: str | None
+    run: Any,
+    make_wav: Callable[..., Path],
+    make_sound: Callable[..., Path],
+    tmp_path: Path,
+    command: str | None,
 ) -> None:
     help_text = run(*([command] if command else []), "--help").output
     lines = re.search("^examples:\n((?:  .+\n)+)", help_text, re.MULTILINE)
@@ -131,27 +161,13 @@ def test_the_examples_in_the_help_work(
     for line in lines[1].splitlines():
         for name in ("song.wav", "old.wav"):
             make_wav(name=name, frames=bytes(4000))
-        (tmp_path / "letter.txt").write_text("Hello")
-        (tmp_path / "key.txt").write_text("sesame")
-        key = {"passphrase": "sesame"} if "--passphrase_file" in line else {}
-        for name in ("song.stego.wav", "sample.stego.wav"):
-            (tmp_path / name).unlink(missing_ok=True)
-            if command != "hide" and "audiosteg hide" not in line:
-                encode(str(tmp_path / "song.wav"), str(tmp_path / name), "Hello", LSB, **key)
-        example = re.split(" {2,}| > ", line.strip())[0]
-        piped = example.startswith("printf")
-        words = shlex.split(example.split(" | ")[-1])
-        if words == ["audiosteg"]:
-            continue
-        assert words[0] == "audiosteg"
-        asks = "-p" in words
-        result = run(
-            *words[1:],
-            stdin=b"Hello\n" if not piped else b"Hello",
-            hidden=("sesame", "sesame") if asks else (),
-            terminals=ALL if asks else (),
-        )
-        assert result.code == 0, line
+        for name in ("song.flac", "song.mp3"):
+            if name in line and not has_soundfile():
+                break
+            if name in line:
+                make_sound(name, frames=bytes(8000), sample_width=2)
+        else:
+            run_example(run, line, tmp_path, command)
 
 
 @pytest.mark.parametrize("words", [[], *([name] for name in COMMANDS)])

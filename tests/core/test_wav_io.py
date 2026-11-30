@@ -1,26 +1,36 @@
 """Tests for audiosteg/core/wav_io.py."""
 
+import io
 import os
 import random
 import struct
 import sys
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from audiosteg.core import wav_io
+from audiosteg.core.audio_format import AIFF, FLAC, MP3, WAV, AudioFormat
 from audiosteg.core.wav_io import (
     AudioData,
+    AudioSize,
+    check_output_format,
     check_regular_file,
+    converted_output,
     count_sample_bytes,
-    open_pcm_wav,
+    format_of,
+    measure_input,
+    open_audio,
     read_audio,
     read_first_bytes,
     read_low_bytes,
+    read_sample_width,
+    stored_size,
     write_audio,
 )
-from audiosteg.errors import UnsupportedFormatError
+from audiosteg.errors import MissingLibraryError, UnsupportedFormatError
 
 PCM, ADPCM, FLOAT, MU_LAW, EXTENSIBLE = 1, 2, 3, 7, 0xFFFE
 PCM_SUBTYPE = bytes.fromhex("0100000000001000800000aa00389b71")
@@ -194,7 +204,7 @@ def test_a_folder_is_not_an_input(tmp_path: Path, check: Callable[[str], object]
 def test_a_named_pipe_is_refused_without_waiting(tmp_path: Path) -> None:
     path = tmp_path / "pipe"
     os.mkfifo(path)
-    with pytest.raises(UnsupportedFormatError, match="not a regular file"), open_pcm_wav(str(path)):
+    with pytest.raises(UnsupportedFormatError, match="not a regular file"), open_audio(str(path)):
         pass
 
 
@@ -206,7 +216,7 @@ def test_a_missing_file_is_reported_as_missing(tmp_path: Path) -> None:
 @pytest.mark.parametrize("count", [0, 1, 5, 6, 7, 200, 900])
 def test_first_bytes_restart_and_stop_inside_a_frame(save: Callable[[bytes], str], count: int) -> None:
     path = save(build_wav(channels=2, block_align=4))
-    with open_pcm_wav(path) as audio:
+    with open_audio(path) as audio:
         read_first_bytes(audio, 13)
         assert read_first_bytes(audio, count) == bytes(range(200))[:count]
 
@@ -216,7 +226,7 @@ def test_a_header_that_claims_too_much_audio_is_limited_by_the_file_size(
 ) -> None:
     content = build_wav(data_size=2**31)
     path = save(content)
-    with open_pcm_wav(path) as audio:
+    with open_audio(path) as audio:
         assert 200 <= count_sample_bytes(audio, path) <= len(content)
 
 
@@ -247,7 +257,7 @@ def test_scattered_samples_are_read_in_the_order_that_was_asked_for(
     frames = b"".join(bytes([index]) + b"x" * (width - 1) for index in range(count))
     path = make_wav(frames=frames, channels=channels, sample_width=width)
     asked = [count - 1, 0, 3, 1, 3, 5]
-    with open_pcm_wav(str(path)) as audio:
+    with open_audio(str(path)) as audio:
         assert list(read_low_bytes(audio, asked)) == asked
         assert list(read_low_bytes(audio, [])) == []
 
@@ -255,7 +265,7 @@ def test_scattered_samples_are_read_in_the_order_that_was_asked_for(
 def test_reading_scattered_samples_ends_at_the_first_that_is_missing(make_wav: Callable[..., Path]) -> None:
     path = make_wav(frames=bytes(range(10)))
     path.write_bytes(path.read_bytes()[:-2])
-    with open_pcm_wav(str(path)) as audio:
+    with open_audio(str(path)) as audio:
         assert list(read_low_bytes(audio, [7, 1, 8, 2])) == [7, 1]
 
 
@@ -269,7 +279,7 @@ def test_the_size_of_a_block_changes_nothing(
     path = make_wav(frames=frames, channels=channels, sample_width=width)
     asked = list(range(700 * channels))
     random.Random(4).shuffle(asked)
-    with open_pcm_wav(str(path)) as audio:
+    with open_audio(str(path)) as audio:
         assert bytes(read_low_bytes(audio, asked)) == bytes(frames[sample * width] for sample in asked)
 
 
@@ -277,9 +287,172 @@ def test_scattered_samples_that_are_close_share_one_read(
     make_wav: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = make_wav(frames=bytes(8192))
-    with open_pcm_wav(str(path)) as audio:
+    with open_audio(str(path)) as audio:
         reads: list[int] = []
         readframes = audio.readframes
         monkeypatch.setattr(audio, "readframes", lambda count: reads.append(count) or readframes(count))
         assert len(list(read_low_bytes(audio, range(8192)))) == 8192
     assert reads == [1024] * 8
+
+
+def noise(sample_width: int, channels: int, frames: int = 500) -> bytes:
+    """Return random samples."""
+    return random.Random(11).randbytes(sample_width * channels * frames)
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("name", "audio_format"), [("a.flac", FLAC), ("a.aiff", AIFF), ("a.aifc", AIFF), ("a.mp3", MP3)]
+)
+def test_other_formats_are_opened_as_wav_files(
+    make_sound: Callable[..., Path], name: str, audio_format: AudioFormat
+) -> None:
+    path = str(make_sound(name, noise(2, 2), 2, 2, 22050))
+    with open_audio(path) as audio:
+        assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (2, 2, 22050)
+        assert format_of(audio).name.startswith(audio_format.name)
+        frames = audio.readframes(audio.getnframes())
+        assert stored_size(audio, path) == 44 + len(frames)
+        assert count_sample_bytes(audio, path) == len(frames)
+    assert read_audio(path).frames == frames
+    assert measure_input(path) == AudioSize(len(frames) // 2, 2, 22050)
+    assert read_sample_width(path) == 2
+
+
+@pytest.mark.needs_formats
+def test_a_lossless_file_is_read_exactly(make_sound: Callable[..., Path]) -> None:
+    frames = noise(3, 2)
+    path = str(make_sound("a.flac", frames, 2, 3, 48000))
+    assert read_audio(path) == AudioData(2, 3, 48000, bytearray(frames))
+
+
+@pytest.mark.needs_formats
+def test_the_content_decides_and_not_the_name(make_sound: Callable[..., Path], tmp_path: Path) -> None:
+    frames = noise(2, 1)
+    flac = make_sound("a.flac", frames, 1, 2)
+    disguised = tmp_path / "disguised.wav"
+    disguised.write_bytes(flac.read_bytes())
+    with open_audio(str(disguised)) as audio:
+        assert format_of(audio) == FLAC
+    assert read_audio(str(disguised)).frames == frames
+
+
+def test_a_wav_file_is_not_decoded(save: Callable[[bytes], str]) -> None:
+    path = save(build_wav())
+    with open_audio(path) as audio:
+        assert format_of(audio) == WAV
+        assert stored_size(audio, path) == os.path.getsize(path)
+    assert read_sample_width(path) == 2
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_other_formats_need_the_library(tmp_path: Path) -> None:
+    path = tmp_path / "song.flac"
+    path.write_bytes(b"fLaC" + bytes(40))
+    for reader in (read_audio, measure_input, read_sample_width):
+        with pytest.raises(MissingLibraryError, match=r'^FLAC files need .*pip install "\.\[formats\]"'):
+            reader(str(path))
+
+
+@pytest.mark.needs_formats
+def test_a_damaged_flac_file_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "song.flac"
+    path.write_bytes(b"fLaC" + bytes(40))
+    with pytest.raises(UnsupportedFormatError, match="^The input is not a valid FLAC file"):
+        read_audio(str(path))
+
+
+@pytest.mark.needs_formats
+def test_a_decoded_sound_must_fit_in_memory(
+    make_sound: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(make_sound("a.flac", bytes(10000), 1, 2))
+    assert os.path.getsize(path) < 5000
+    monkeypatch.setattr(wav_io, "MAX_INPUT_SIZE", 5000)
+    with pytest.raises(UnsupportedFormatError, match="decoded sound is too large"):
+        read_audio(path)
+
+
+@pytest.mark.needs_formats
+def test_a_floating_point_aiff_file_is_refused_like_wav(make_sound: Callable[..., Path]) -> None:
+    path = str(make_sound("a.aifc", noise(2, 1), 1, 2, subtype="FLOAT"))
+    with pytest.raises(UnsupportedFormatError, match="floating point samples are not supported"):
+        read_audio(path)
+
+
+@pytest.mark.parametrize(
+    ("name", "sample_width", "expected"),
+    [("out.flac", 2, FLAC), ("out.aiff", 4, AIFF), ("out.wav", 4, WAV), ("out", 3, WAV)],
+)
+def test_the_output_format_comes_from_the_name(
+    make_wav: Callable[..., Path], name: str, sample_width: int, expected: AudioFormat
+) -> None:
+    source = make_wav(sample_width=sample_width, frames=bytes(sample_width * 10))
+    assert check_output_format(str(source), name) == expected
+
+
+def test_32_bits_are_refused_for_flac_before_anything_is_written(
+    make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    source = make_wav(sample_width=4, frames=bytes(40))
+    with pytest.raises(UnsupportedFormatError, match="FLAC files hold at most 24 bits"):
+        check_output_format(str(source), str(tmp_path / "out.flac"))
+    with pytest.raises(UnsupportedFormatError, match="FLAC files hold at most 24 bits"):
+        write_audio(str(source), str(tmp_path / "out.flac"), read_audio(str(source)), overwrite=False)
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+def test_mp3_output_is_refused_before_anything_is_written(
+    make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    source = str(make_wav())
+    with pytest.raises(UnsupportedFormatError, match="cannot be saved as MP3"):
+        write_audio(source, str(tmp_path / "out.mp3"), read_audio(source), overwrite=False)
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("sample_width", [1, 2, 3, 4])
+@pytest.mark.parametrize("channels", [1, 2, 3])
+def test_aiff_output_reads_back_exactly(
+    tmp_path: Path, save: Callable[[bytes], str], sample_width: int, channels: int
+) -> None:
+    audio = AudioData(channels, sample_width, 11025, bytearray(noise(sample_width, channels, 501)))
+    output = tmp_path / "out.aiff"
+    write_audio(save(build_wav()), str(output), audio, overwrite=False)
+    assert output.read_bytes()[8:12] == b"AIFF"
+    assert read_audio(str(output)) == audio
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("sample_width", [1, 2, 3])
+@pytest.mark.parametrize("channels", [1, 2, 3])
+def test_flac_output_reads_back_exactly(
+    tmp_path: Path, save: Callable[[bytes], str], sample_width: int, channels: int
+) -> None:
+    audio = AudioData(channels, sample_width, 96000, bytearray(noise(sample_width, channels, 501)))
+    output = tmp_path / "out.flac"
+    write_audio(save(build_wav()), str(output), audio, overwrite=False)
+    assert output.read_bytes()[:4] == b"fLaC"
+    assert read_audio(str(output)) == audio
+
+
+def test_a_wav_output_is_not_converted() -> None:
+    destination = io.BytesIO()
+    with converted_output(destination, "out.wav") as target:
+        assert target is destination
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("name", "magic"), [("out.flac", b"fLaC"), ("out.aif", b"FORM")])
+def test_a_wav_stream_is_converted_for_other_names(name: str, magic: bytes, tmp_path: Path) -> None:
+    destination = io.BytesIO()
+    with converted_output(destination, name) as target, wave.open(target, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(8000)
+        audio.writeframes(bytes(range(200)))
+    output = tmp_path / name
+    output.write_bytes(destination.getvalue())
+    assert output.read_bytes()[:4] == magic
+    assert read_audio(str(output)) == AudioData(1, 2, 8000, bytearray(range(200)))

@@ -102,7 +102,7 @@ def test_an_unsafe_default_is_shown_escaped_but_used_as_it_is(
     result = guide(
         (MENU, ENTER),
         ("Which audio file?", DOWN + ENTER),
-        ("Path of the WAV file:", f"gpj\u202e.wav{ENTER}"),
+        ("Path of the audio file:", f"gpj\u202e.wav{ENTER}"),
         ("Message to hide:", f"x{ENTER}"),
         ("Which algorithm?", ENTER),
         ("Output file [gpj\\u202e.stego.wav]:", ENTER),
@@ -115,7 +115,7 @@ def test_an_interrupt_from_outside_is_not_lost(guide: Any) -> None:
     def interrupt(application: Any) -> None:
         application.key_processor.send_sigint()
 
-    for number, question in ((0, "Which audio file?"), (1, "WAV file with the hidden message")):
+    for number, question in ((0, "Which audio file?"), (1, "Audio file with the hidden message")):
         result = guide((MENU, DOWN * number + ENTER), (question, interrupt), leave=False)
         assert result.code == 130
 
@@ -124,7 +124,7 @@ def test_a_terminal_that_closes_ends_the_program(guide: Any) -> None:
     def close(application: Any) -> None:
         application.exit(exception=OSError(5, "Input/output error"))
 
-    result = guide((MENU, DOWN + ENTER), ("WAV file with the hidden message", close), leave=False)
+    result = guide((MENU, DOWN + ENTER), ("Audio file with the hidden message", close), leave=False)
     assert result.code == 1
     assert "Error: The terminal was closed." in result.text
 

@@ -175,11 +175,15 @@ def save_difference(
 ) -> SavedDifference:
     """Write the amplified difference to a file."""
     from audiosteg.analysis.difference import choose_gain, write_difference
+    from audiosteg.core.wav_io import converted_output
     from audiosteg.utils.safe_write import safe_output
 
     gain = choose_gain(quality.largest_change, pair.format.full_scale, request.gain)
-    with safe_output(request.original, output_file, overwrite) as destination:
-        write_difference(destination, pair, quality.part, gain)
+    with (
+        safe_output(request.original, output_file, overwrite) as destination,
+        converted_output(destination, output_file) as target,
+    ):
+        write_difference(target, pair, quality.part, gain)
         check_output_path(request.encoded, output_file, overwrite)
     return SavedDifference(output_file, gain, request.gain)
 
@@ -292,7 +296,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "original",
         type=file_path,
         metavar="ORIGINAL",
-        help="the WAV file before hiding, or the word sample or sample_long (./sample means a file)",
+        help="the audio file before hiding, or the word sample or sample_long (./sample means a file)",
     )
     parser.add_argument("encoded", type=file_path, metavar="ENCODED", help="the copy that hide made")
     group = parser.add_mutually_exclusive_group()
@@ -335,6 +339,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--save_difference",
         type=file_path,
         metavar="FILE",
-        help="write the amplified difference to a WAV file",
+        help="write the amplified difference to a WAV file, or FLAC or AIFF if FILE ends so",
     )
     parser.add_argument("--force", action="store_true", help="replace an existing difference file")

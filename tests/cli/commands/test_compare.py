@@ -394,7 +394,7 @@ def test_a_file_that_changes_leaves_nothing_behind(
         (
             ["a.wav", "short.wav"],
             "The lengths differ: 2 and 1 frames.",
-            "Compare a WAV file with the copy of it",
+            "Compare an audio file with the copy of it",
         ),
         (["cut.wav", "a.wav"], "shorter than its header says.", "This is about the original file."),
         (["a.wav", "cut.wav"], "shorter than its header says.", "This is about the encoded file."),

@@ -9,7 +9,7 @@ from audiosteg.cli.options import add_message_options, add_reading_options, file
 from audiosteg.cli.results import RevealResult, VerifyResult
 from audiosteg.cli.views import View
 from audiosteg.core.stego_file import count_message_bytes
-from audiosteg.core.wav_io import count_sample_bytes, open_pcm_wav
+from audiosteg.core.wav_io import count_sample_bytes, open_audio
 
 HELP = "compare a hidden message with the expected one"
 EXAMPLES = """examples:
@@ -24,8 +24,8 @@ def verify(revealed: RevealResult, expected: str) -> VerifyResult:
 
 
 def largest_message(file: str) -> int:
-    """Return the most UTF-8 bytes that the message in a WAV file can have."""
-    with open_pcm_wav(file) as audio:
+    """Return the most UTF-8 bytes that the message in an audio file can have."""
+    with open_audio(file) as audio:
         samples = count_sample_bytes(audio, file) // audio.getsampwidth()
         channels = audio.getnchannels()
     return max(count_message_bytes(samples, known, False, channels) for known in ALGORITHMS.values())
@@ -42,6 +42,6 @@ def run(args: argparse.Namespace, view: View) -> int:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the options of this command."""
-    parser.add_argument("file", type=file_path, metavar="FILE", help="the WAV file with the hidden message")
+    parser.add_argument("file", type=file_path, metavar="FILE", help="the audio file with the hidden message")
     add_message_options(parser)
     add_reading_options(parser)

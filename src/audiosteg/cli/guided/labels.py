@@ -4,11 +4,13 @@ from questionary import Choice
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.core import crypto
+from audiosteg.core.other_formats import has_soundfile
 from audiosteg.core.signal_algorithm import SignalAlgorithm, has_numpy
 from audiosteg.errors import MissingLibraryError
 
 NEEDS_CRYPTO = "Needs [crypto]. "
 NEEDS_SIGNAL = "Needs [signal]. "
+NEEDS_FORMATS = "Needs [formats]. "
 
 
 def can_encrypt() -> bool:
@@ -28,6 +30,13 @@ def missing_library(key: str, encrypts: bool) -> str:
     if isinstance(algorithm, SignalAlgorithm) and not has_numpy():
         return NEEDS_SIGNAL
     return ""
+
+
+def own_file_hint() -> str:
+    """Say which audio files can be used here."""
+    if has_soundfile():
+        return "A WAV, FLAC, AIFF, or MP3 file. An MP3 file gives a WAV copy."
+    return f"{NEEDS_FORMATS}A WAV file works without it. FLAC, AIFF, and MP3 files need it."
 
 
 def algorithm_label(key: str) -> str:

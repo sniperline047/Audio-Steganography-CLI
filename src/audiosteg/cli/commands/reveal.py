@@ -19,7 +19,7 @@ from audiosteg.cli.views import View
 from audiosteg.core import crypto
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.core.stego_file import has_passphrase_pattern, read_header
-from audiosteg.core.wav_io import open_pcm_wav
+from audiosteg.core.wav_io import open_audio
 from audiosteg.errors import NoMessageError, NotEncryptedError, WrongPassphraseError
 
 HELP = "read a hidden message"
@@ -71,7 +71,7 @@ def find_message(file: str, algorithm: str | None = None, has_passphrase: bool =
     :return: How to read the message. Without an algorithm, every one that only a passphrase finds is tried.
     """
     if algorithm is not None and ALGORITHMS[algorithm].keyed:
-        with open_pcm_wav(file):
+        with open_audio(file):
             return HiddenMessage(file, algorithm, encrypted=True)
     if algorithm is not None:
         header = read_header(file, ALGORITHMS[algorithm])
@@ -159,5 +159,5 @@ def run(args: argparse.Namespace, view: View) -> int:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the options of this command."""
-    parser.add_argument("file", type=file_path, metavar="FILE", help="the WAV file with the hidden message")
+    parser.add_argument("file", type=file_path, metavar="FILE", help="the audio file with the hidden message")
     add_reading_options(parser)

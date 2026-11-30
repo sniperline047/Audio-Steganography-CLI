@@ -40,6 +40,8 @@ from audiosteg.core import crypto
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+AUDIO_PATTERNS = ("*.wav", "*.flac", "*.aif", "*.aiff", "*.aifc", "*.mp3")
+SOUNDFILE_FORMATS = {".flac": "FLAC", ".aif": "AIFF", ".aiff": "AIFF", ".aifc": "AIFF", ".mp3": "MP3"}
 
 SOUND_GUARD = """
 import os, sys
@@ -157,13 +159,14 @@ def repository_audio() -> dict[str, tuple[int, str]]:
     return {
         str(path): (path.stat().st_mtime_ns, hashlib.sha256(path.read_bytes()).hexdigest())
         for folder in (PROJECT_ROOT, PROJECT_ROOT / "src" / "audiosteg" / "data", Path(SAMPLE_FILE).parent)
-        for path in folder.glob("*.wav")
+        for pattern in AUDIO_PATTERNS
+        for path in folder.glob(pattern)
     }
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Skip tests that need a missing library, unless a variable such as AUDIOSTEG_REQUIRE_CRYPTO is set."""
-    for extra, library in (("crypto", "cryptography"), ("signal", "numpy")):
+    for extra, library in (("crypto", "cryptography"), ("signal", "numpy"), ("formats", "soundfile")):
         if os.environ.get(f"AUDIOSTEG_REQUIRE_{extra.upper()}") or importlib.util.find_spec(library):
             continue
         for item in items:
@@ -199,6 +202,39 @@ def make_wav(tmp_path: Path) -> Callable[..., Path]:
             audio.setframerate(frame_rate)
             audio.writeframes(frames)
         return path
+
+    return make
+
+
+@pytest.fixture
+def make_sound(make_wav: Callable[..., Path]) -> Callable[..., Path]:
+    """
+    Return a function that creates a FLAC, AIFF, or MP3 file with soundfile, without the package.
+
+    The format comes from the end of the name. Its samples are those of a WAV file that make_wav creates,
+    and the subtype, such as PCM_S8, can be chosen. An MP3 file is encoded from them.
+    """
+
+    def make(name: str, *args: Any, subtype: str | None = None, endian: str = "FILE", **options: Any) -> Path:
+        import soundfile
+
+        wav = make_wav(f"{name}.source.wav", *args, **options)
+        target = wav.parent / name
+        extension = os.path.splitext(name)[1].lower()
+        with soundfile.SoundFile(wav) as source:
+            if subtype is None:
+                subtype = source.subtype.replace("PCM_U8", "PCM_S8")
+            kind = SOUNDFILE_FORMATS[extension]
+            if kind == "MP3":
+                subtype, dtype = "MPEG_LAYER_III", "float32"
+            else:
+                dtype = "int32"
+            with soundfile.SoundFile(
+                target, "w", source.samplerate, source.channels, subtype, endian, kind
+            ) as destination:
+                destination.write(source.read(dtype=dtype, always_2d=True))
+        wav.unlink()
+        return target
 
     return make
 
@@ -279,6 +315,12 @@ def no_library(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make importing the encryption library fail, whether or not it is installed."""
     for name in ("cryptography", "cryptography.exceptions", "cryptography.hazmat.primitives.ciphers.aead"):
         monkeypatch.setitem(sys.modules, name, None)
+
+
+@pytest.fixture
+def no_soundfile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make importing soundfile fail, whether or not it is installed."""
+    monkeypatch.setitem(sys.modules, "soundfile", None)
 
 
 @pytest.fixture

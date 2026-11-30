@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from fractions import Fraction
 from typing import BinaryIO, NamedTuple
 
-from audiosteg.core.wav_io import open_pcm_wav
+from audiosteg.core.wav_io import open_audio
 from audiosteg.errors import UnsupportedFormatError
 
 BLOCK_BYTES = 1 << 18
@@ -80,7 +80,7 @@ def is_complete(audio: wave.Wave_read) -> bool:
 def check_input(path: str, name: str) -> None:
     """Refuse a file that cannot be measured, and say which one it is."""
     try:
-        with open_pcm_wav(path) as audio:
+        with open_audio(path) as audio:
             if not is_complete(audio):
                 raise UnsupportedFormatError(TOO_SHORT)
     except UnsupportedFormatError as error:
@@ -93,12 +93,12 @@ def open_pair(original_path: str, encoded_path: str) -> Iterator[Pair]:
     """Open two WAV files, and refuse files that cannot be compared."""
     check_input(original_path, "original")
     check_input(encoded_path, "encoded")
-    with open_pcm_wav(original_path) as original, open_pcm_wav(encoded_path) as encoded:
+    with open_audio(original_path) as original, open_audio(encoded_path) as encoded:
         pair = Pair(original, encoded, read_format(original), original.getnframes())
         differences = list(find_differences(pair))
         if differences:
             error = UnsupportedFormatError(f"The files cannot be compared. {' '.join(differences)}")
-            error.add_note("Compare a WAV file with the copy of it that hide made.")
+            error.add_note("Compare an audio file with the copy of it that hide made.")
             raise error
         yield pair
 

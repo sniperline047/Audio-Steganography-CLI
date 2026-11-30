@@ -22,20 +22,23 @@ from audiosteg.cli.questions import ask_yes_no
 from audiosteg.cli.results import HideResult
 from audiosteg.cli.views import View, display_path
 from audiosteg.core import crypto
+from audiosteg.core.audio_format import WAV, copy_name, detect_format
 from audiosteg.core.header import container_overhead
 from audiosteg.core.message_codec import message_to_bytes
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.stego_file import count_message_bytes, hide_message, message_fits
-from audiosteg.core.wav_io import AudioSize, measure_input
+from audiosteg.core.wav_io import AudioSize, check_output_format, measure_input
 from audiosteg.errors import CapacityError, PassphraseRequiredError, UnsafeOutputError
 from audiosteg.utils.output_path import check_output_path, normalize_output_path
 from audiosteg.utils.text import escape_text
 
-HELP = "hide a message in a copy of a WAV file"
+HELP = "hide a message in a copy of an audio file"
 EXAMPLES = """examples:
   audiosteg hide sample -m "Hello"            use the included sample
   audiosteg hide song.wav -p                  ask for message and passphrase
   audiosteg hide song.wav -o secret.wav -a lsb_2 --message_file letter.txt
+  audiosteg hide song.flac -m "Hello"         save song.stego.flac
+  audiosteg hide song.mp3 -m "Hello"          read MP3, save song.stego.wav
   audiosteg hide song.wav -a lsb_keyed -p     encrypt it and scatter its bits
   printf "Hello" | audiosteg hide song.wav    take the message from a pipe
 """
@@ -68,10 +71,12 @@ def find_input(word: str) -> str:
 
 
 def default_output(input_file: str) -> str:
-    """Return the name of the output file, in the current folder."""
-    name = os.path.basename(input_file)
-    stem, extension = os.path.splitext(name)
-    return f"{stem if extension.lower() == '.wav' else name}.stego.wav"
+    """Return the name of the output file, in the current folder. A lossless file keeps its format."""
+    try:
+        audio_format = detect_format(input_file)
+    except OSError:
+        audio_format = WAV
+    return copy_name(input_file, audio_format, "stego")
 
 
 def check_not_sample(output_file: str) -> None:
@@ -86,6 +91,7 @@ def check_not_sample(output_file: str) -> None:
 def check_output(input_file: str, chosen_path: str) -> tuple[str, bool]:
     """Refuse an unsafe output path. Return it normalized, and whether a file would be replaced."""
     output_file = normalize_output_path(chosen_path)
+    check_output_format(input_file, output_file)
     check_output_path(input_file, output_file, overwrite=True)
     check_not_sample(output_file)
     return output_file, os.path.exists(output_file)
@@ -215,7 +221,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "input",
         type=file_path,
         metavar="INPUT",
-        help="the WAV file to copy, or the word sample or sample_long (./sample means a file)",
+        help="the WAV, FLAC, AIFF, or MP3 file to copy, or the word sample or sample_long "
+        "(./sample means a file)",
     )
     add_message_options(parser)
     parser.add_argument(
@@ -232,6 +239,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--output",
         type=file_path,
         metavar="OUTPUT",
-        help="the new WAV file (default: INPUT.stego.wav in this folder)",
+        help="the new file, FLAC or AIFF if it ends in .flac or .aiff, else WAV (default: INPUT.stego.wav, "
+        "or .flac or .aiff for such input, in this folder)",
     )
     parser.add_argument("--force", action="store_true", help="replace an existing output file")

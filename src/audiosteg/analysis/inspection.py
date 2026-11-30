@@ -1,4 +1,4 @@
-"""Find out what a WAV file is, how much it can hold, and whether it holds a message."""
+"""Find out what an audio file is, how much it can hold, and whether it holds a message."""
 
 import wave
 from dataclasses import dataclass
@@ -7,9 +7,10 @@ from audiosteg.algorithms.detection import can_detect, undetectable_here
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.samples import BLOCK_BYTES, SampleFormat, is_complete, read_format
 from audiosteg.core.algorithm import Algorithm
+from audiosteg.core.audio_format import WAV, describe_name
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.core.stego_file import count_message_bytes, message_fits, read_header
-from audiosteg.core.wav_io import AudioSize, measure_input, open_pcm_wav
+from audiosteg.core.wav_io import AudioSize, format_of, measure_input, open_audio
 from audiosteg.errors import DamagedMessageError, UnsupportedFormatError
 
 
@@ -44,9 +45,11 @@ class FoundMessage:
 @dataclass(frozen=True)
 class Inspection:
     """
-    What is known about a WAV file.
+    What is known about an audio file.
 
     :param not_checked: The algorithms whose messages could not be looked for, because NumPy is missing
+    :param file_format: The name of the format of the file, such as WAV or FLAC
+    :param name_problem: What is odd about the name of the file, such as an end that belongs to another format
     """
 
     format: SampleFormat
@@ -55,6 +58,8 @@ class Inspection:
     capacities: tuple[Capacity, ...]
     messages: tuple[FoundMessage, ...]
     not_checked: tuple[str, ...] = ()
+    file_format: str = WAV.name
+    name_problem: str | None = None
 
 
 def count_present_frames(audio: wave.Wave_read) -> int:
@@ -79,10 +84,11 @@ def find_message(path: str, key: str, algorithm: Algorithm | SignalAlgorithm) ->
 
 
 def inspect(path: str) -> Inspection:
-    """Describe a WAV file without reading any hidden message."""
-    with open_pcm_wav(path) as audio:
+    """Describe an audio file without reading any hidden message."""
+    with open_audio(path) as audio:
         sample_format = read_format(audio)
         frames = count_present_frames(audio)
+        file_format = format_of(audio)
     try:
         size, cannot_hide = measure_input(path), None
     except UnsupportedFormatError as error:
@@ -111,4 +117,6 @@ def inspect(path: str) -> Inspection:
         () if cannot_hide else tuple(capacities),
         tuple(message for message in found if message is not None),
         undetectable_here(),
+        file_format.name,
+        describe_name(path, file_format),
     )

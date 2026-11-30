@@ -93,6 +93,7 @@ def test_json(run: Any, make_wav: Callable[..., Path], embed: Callable[..., byte
         "ok": True,
         "command": "inspect",
         "file": "input.wav",
+        "format": "WAV",
         "bits": 16,
         "channels": 1,
         "sample_rate": 16000,

@@ -24,7 +24,7 @@ from audiosteg.errors import MissingLibraryError
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 START = ("What would you like to do?", ENTER)
 SAMPLE, OWN_FILE = ("Which audio file?", ENTER), ("Which audio file?", DOWN + ENTER)
-INPUT = ("Path of the WAV file:", f"input.wav{ENTER}")
+INPUT = ("Path of the audio file:", f"input.wav{ENTER}")
 FIRST_ALGORITHM = ("Which algorithm?", ENTER)
 OUTPUT = "Output file [input.stego.wav]:"
 ENCRYPTION = "Encrypt the message?"
@@ -84,7 +84,7 @@ def test_back_from_every_question(guide: Any, make_wav: Callable[..., Path], tmp
         ("Which audio file?", DOWN * 3 + ENTER),
         START,
         OWN_FILE,
-        ("Path of the WAV file:", ESCAPE),
+        ("Path of the audio file:", ESCAPE),
         OWN_FILE,
         INPUT,
         ("Message to hide:", ESCAPE),
@@ -182,7 +182,7 @@ def test_another_input_file_replaces_the_sample(
         OWN_FILE,
         INPUT,
         ("Message to hide:", ESCAPE),
-        ("Path of the WAV file:", ESCAPE),
+        ("Path of the audio file:", ESCAPE),
         SAMPLE,
         message("hidden"),
         FIRST_ALGORITHM,
@@ -203,9 +203,9 @@ def test_a_wrong_answer_is_asked_again_and_is_not_a_failure(
     result = guide(
         START,
         OWN_FILE,
-        ("Path of the WAV file:", ENTER),
-        ("Path of the WAV file:", f"text.wav{ENTER}"),
-        ("Path of the WAV file:", f"miss\u202eing.wav{ENTER}"),
+        ("Path of the audio file:", ENTER),
+        ("Path of the audio file:", f"text.wav{ENTER}"),
+        ("Path of the audio file:", f"miss\u202eing.wav{ENTER}"),
         INPUT,
         message("hidden"),
         FIRST_ALGORITHM,
@@ -322,7 +322,7 @@ def test_the_suggested_command_does_the_same(
     result = guide(
         START,
         OWN_FILE,
-        ("Path of the WAV file:", f"{typed}{ENTER}"),
+        ("Path of the audio file:", f"{typed}{ENTER}"),
         message("my message"),
         ("Which algorithm?", ENTER if key == "lsb" else DOWN + ENTER),
         *([PLAIN] if passphrase is None else [ENCRYPTED, *secret]),

@@ -40,7 +40,7 @@ class RevealForm:
 
     def ask_file(self) -> bool:
         """Ask for the file and look for a message."""
-        path = self.prompter.file("WAV file with the hidden message", self.default_file)
+        path = self.prompter.file("Audio file with the hidden message", self.default_file)
         self.file, self.result = path, None
         try:
             self.hidden = find_message(path)
