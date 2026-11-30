@@ -9,7 +9,7 @@ import pytest
 from audiosteg import encode
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis import robustness
-from audiosteg.analysis.attacks import parse_spell
+from audiosteg.analysis.attacks import damage, parse_spell
 from audiosteg.analysis.robustness import (
     DAMAGED,
     EXACT,
@@ -25,6 +25,7 @@ from audiosteg.analysis.robustness import (
 )
 from audiosteg.cli.commands.hide import SAMPLE_FILE, SAMPLE_FILES
 from audiosteg.core.header import container_overhead
+from audiosteg.core.wav_io import read_audio
 from audiosteg.errors import DamagedMessageError, StegoError
 
 pytestmark = pytest.mark.needs_signal
@@ -74,6 +75,7 @@ def test_the_usual_table_leaves_out_mono_for_one_channel_and_adds_lossless_rows(
     assert low_pass.cells == (None,)
     assert low_pass.problem is not None and "no frequencies above 4,000 Hz" in low_pass.problem
     assert [row.label for row in table.rows if row.problem] == [
+        "resample:48000Hz",
         "cut_start:0.5s",
         "cut_end:0.5s",
         "low_pass:4000Hz",
@@ -186,3 +188,11 @@ def test_the_same_seed_gives_the_same_table(make_samples: Callable[..., Path], t
         )
         copies.append((tmp_path / name / "0.wav").read_bytes())
     assert copies[0] == copies[1]
+
+
+def test_the_table_uses_the_given_seed(make_samples: Callable[..., Path], tmp_path: Path) -> None:
+    cover = make_samples("cover.wav", noise(4000))
+    table = survival_table(str(cover), "é🎵", str(tmp_path), keys=("lsb",), spells=spells("noise"), seed=11)
+    assert (table.seed, table.message_length) == (11, 6)
+    expected = damage(read_audio(str(tmp_path / "0.wav")), spells("noise"), 11)
+    assert read_audio(str(tmp_path / "0_0.wav")).frames == expected.frames

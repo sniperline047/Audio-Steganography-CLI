@@ -149,7 +149,7 @@ def test_a_round_trip_to_half_the_rate_removes_high_frequencies_only() -> None:
     assert loudness(attacked(high, "resample")) < 0.02 * loudness(high)
     kept = attacked(low, "resample")
     assert max(abs(new - old) for new, old in zip(kept[800:-800], low[800:-800], strict=True)) <= 2
-    upsampled = attacked(low, "resample:48000Hz")
+    upsampled = attacked(low, "resample:32000Hz")
     assert len(upsampled) == len(low)
     assert max(abs(new - old) for new, old in zip(upsampled[800:-800], low[800:-800], strict=True)) <= 1
 
@@ -237,3 +237,66 @@ def test_filters_are_causal(text: str) -> None:
     response = attacked(impulse, text)
     assert response[:100] == [0] * 100
     assert any(response[101:200])
+
+
+def test_bits_round_to_the_nearest_value() -> None:
+    assert attacked([383, 385, -385], "bits:8") == [256, 512, -512]
+
+
+def test_stretching_to_the_same_length_keeps_the_highest_frequency() -> None:
+    import numpy as np
+
+    from audiosteg.analysis.attacks import stretch
+
+    highest = np.array([[1000.0], [-1000.0]] * 8)
+    assert np.allclose(stretch(highest, 16), highest)
+
+
+def test_filters_fall_by_24_db_for_each_octave() -> None:
+    rate = 44100
+    two, four = (
+        attacked(tone(frequency, rate, rate), "low_pass:500Hz", rate=rate) for frequency in (2000, 4000)
+    )
+    steady = slice(rate // 2, None)
+    falls = 20 * math.log10(loudness(two[steady]) / loudness(four[steady]))
+    assert falls == pytest.approx(24, abs=1.5)
+
+
+def test_high_pass_removes_a_constant() -> None:
+    assert max(map(abs, attacked([1000] * 8000, "high_pass:100Hz")[-1000:])) <= 1
+
+
+@pytest.mark.parametrize("text", ["cut_start:0", "cut_end:0", "shift:0"])
+def test_nothing_is_cut_or_shifted_by_zero(text: str) -> None:
+    values = noise(100)
+    assert attacked(values, text) == values
+
+
+def test_each_attack_of_a_chain_has_its_own_noise() -> None:
+    spell = parse_spell("noise:10dB")
+    original = audio_of(noise())
+    chained = damage(original, [spell, spell])
+    repeated = damage(damage(original, [spell]), [spell])
+    assert values_of(chained) != values_of(repeated)
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("resample:40000Hz", "resample can go up to 4 times the rate of the sound, 32,000 Hz here."),
+        ("resample:8000Hz", "The sound is already at 8,000 Hz, so converting to it would change nothing."),
+    ],
+)
+def test_resampling_needs_another_rate_that_is_not_too_high(text: str, problem: str) -> None:
+    with pytest.raises(UnsuitableAudioError) as error:
+        attacked([1, 2], text)
+    assert str(error.value) == problem
+
+
+def test_only_ascii_digits_and_close_names() -> None:
+    with pytest.raises(ValueError, match="noise needs a number"):
+        parse_spell("noise:٣٠")
+    with pytest.raises(ValueError, match="^Unknown attack. Did you mean noise\\? Choose from"):
+        parse_spell("nois")
+    with pytest.raises(ValueError, match="^Unknown attack. Choose from"):
+        parse_spell("xyz")

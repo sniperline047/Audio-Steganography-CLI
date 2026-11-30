@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 DEFAULT_SEED = 7
 FILTER_ORDER = 4
 FILTER_RINGING = 50
+RESAMPLE_LIMIT = 4
 ECHO_LEVEL = 0.3
 REVERB_MIX = 0.25
 REVERB_DECAY = 6.9
@@ -29,7 +31,7 @@ UNITS = {
     "%": {"%": 1.0},
     "bits": {"bits": 1.0},
 }
-VALUE = re.compile(r"(?P<number>[+-]?\d+(?:\.\d+)?)\s*(?P<unit>[a-zA-Z%]*)")
+VALUE = re.compile(r"(?P<number>[+-]?\d+(?:\.\d+)?)\s*(?P<unit>[a-zA-Z%]*)", re.ASCII)
 EXAMPLES = {"resample": "resample:22050Hz"}
 
 
@@ -141,17 +143,29 @@ def resample(change: Change, rate: float) -> Numbers:
     """
     Convert the sound to another frame rate, store it, and convert it back, as a brick-wall resampler.
 
-    The sound is mirrored at both ends first, so that its end does not wrap around into its start.
+    Up to a second of the sound is mirrored at both ends first, so that its end does not wrap around into
+    its start. The rate may be at most four times the rate of the sound, which keeps the memory it needs
+    bounded.
     """
     np = load_numpy()
+    if rate == change.frame_rate:
+        raise UnsuitableAudioError(
+            f"The sound is already at {change.frame_rate:,} Hz, so converting to it would change nothing."
+        )
+    if rate > RESAMPLE_LIMIT * change.frame_rate:
+        raise UnsuitableAudioError(
+            f"resample can go up to {RESAMPLE_LIMIT} times the rate of the sound, "
+            f"{RESAMPLE_LIMIT * change.frame_rate:,} Hz here."
+        )
     frames = len(change.numbers)
     if frames == 0:
         return change.numbers
-    mirrored = np.concatenate([change.numbers[::-1], change.numbers, change.numbers[::-1]])
-    middle = max(round(len(mirrored) * rate / change.frame_rate), 1)
+    pad = min(frames, change.frame_rate)
+    padded = np.concatenate([change.numbers[pad - 1 :: -1], change.numbers, change.numbers[: -pad - 1 : -1]])
+    middle = max(round(len(padded) * rate / change.frame_rate), 1)
     limit = largest_number(change.sample_width)
-    stored = np.clip(np.rint(stretch(mirrored, middle)), -limit - 1, limit)
-    back: Numbers = stretch(stored, len(mirrored))[frames : 2 * frames]
+    stored = np.clip(np.rint(stretch(padded, middle)), -limit - 1, limit)
+    back: Numbers = stretch(stored, len(padded))[pad : pad + frames]
     return back
 
 
@@ -306,9 +320,10 @@ ATTACKS = {
             1000,
             384_000,
             "Convert to another frame rate and back (default: half the rate).",
-            "The way back rounds every sample, so lsb is lost. phase uses only 2.8 to 5.3 kHz, which half "
-            "the rate keeps; spread_spectrum loses the top half of its pattern but usually reads the bottom "
-            "half. echo hiding was lost on every sound measured.",
+            "Every sample is rounded on the way, so lsb is lost or, through a higher rate, found damaged. A "
+            "higher rate keeps every frequency, so the sound methods survive it. Half the rate drops the "
+            "top half: phase uses only 2.8 to 5.3 kHz and keeps it, spread_spectrum usually reads the "
+            "bottom half of its pattern, and echo hiding was lost on every sound measured.",
             resample,
         ),
         Attack(
@@ -318,7 +333,9 @@ ATTACKS = {
             0,
             86_400,
             "Remove the start.",
-            "No algorithm searches for where its message starts, so a cut at the start loses every message.",
+            "No algorithm searches for where its message starts, so a cut at the start almost always loses "
+            "the message. echo hiding may survive a cut much shorter than its 1,024-frame blocks, because "
+            "reading an echo needs only most of each block.",
             cut_start,
         ),
         Attack(
@@ -339,7 +356,9 @@ ATTACKS = {
             0,
             60_000,
             "Put silence before the sound, so everything starts later.",
-            "Nothing searches for where its message starts, so even a short shift loses every message.",
+            "Nothing searches for where its message starts, so a shift almost always loses the message. echo "
+            "hiding may survive a shift much shorter than its 1,024-frame blocks, because reading an echo "
+            "needs only most of each block.",
             shift,
         ),
         Attack(
@@ -406,9 +425,9 @@ ATTACKS = {
             -100,
             100,
             "Add this share of the loudest sample to every sample.",
-            "Adding an even number keeps the lowest bit (1% of 16-bit sound is 328; of 8-bit sound, 1, "
-            "which is odd), so lsb survives, but a higher bit changes for lsb_4. The sound methods ignore "
-            "a constant.",
+            "Adding a number keeps every bit below its lowest 1 bit. 1% is 328 for 16-bit sound, so lsb and "
+            "lsb_2 survive but lsb_4 is lost; 1 for 8-bit sound, so lsb is lost; 83,886 for 24-bit sound, "
+            "so lsb survives but lsb_2 is lost. The sound methods ignore a constant.",
             dc_offset,
             signed=True,
         ),
@@ -446,7 +465,9 @@ def parse_spell(text: str) -> Spell:
     name, colon, written = text.strip().partition(":")
     attack = ATTACKS.get(name.strip().lower())
     if attack is None:
-        raise ValueError(f"Unknown attack. Choose from: {', '.join(ATTACKS)}. Example: noise:30dB")
+        similar = difflib.get_close_matches(name.strip().lower(), ATTACKS, n=1)
+        guess = f" Did you mean {similar[0]}?" if similar else ""
+        raise ValueError(f"Unknown attack.{guess} Choose from: {', '.join(ATTACKS)}. Example: noise:30dB")
     if not colon:
         return Spell(attack, attack.default)
     if not attack.unit:
