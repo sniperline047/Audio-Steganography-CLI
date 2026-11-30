@@ -49,7 +49,7 @@ def test_a_copy_is_damaged_with_a_chosen_value(guide: Any, run: Any, song: Path,
         NO_COLOR="1",
     )
     assert result.code == 0
-    assert re.search("Message after +not found", result.text)
+    assert re.search("Message after:? +not found", result.text)
     assert "Mischief" not in result.text
     assert commands(result.text) == ["audiosteg attack song.wav --with gain:-12dB -o song.damaged.wav"]
     damaged = (tmp_path / "song.damaged.wav").read_bytes()

@@ -6,6 +6,7 @@ import json
 import pytest
 
 from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, Cell, Column, Row, SurvivalTable
+from audiosteg.cli import views as views_module
 from audiosteg.cli.attack_view import cell_text, format_share, show_attack, show_attack_table
 from audiosteg.cli.commands.attack import UNCHECKED, AttackResult
 from audiosteg.cli.views import View
@@ -16,6 +17,12 @@ class Terminal(io.StringIO):
 
     def isatty(self) -> bool:
         return True
+
+
+@pytest.fixture
+def modern_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Draw as a modern terminal does, also on Windows without a console."""
+    monkeypatch.setattr(views_module, "detect_legacy_windows", lambda: False)
 
 
 def views(terminal: bool = False) -> tuple[View, io.StringIO]:
@@ -87,6 +94,7 @@ def test_the_table_is_grouped_and_explained_in_80_columns() -> None:
     assert all(len(line) <= 80 and line == line.rstrip() for line in shown.splitlines())
 
 
+@pytest.mark.usefixtures("modern_console")
 def test_the_table_says_what_a_passphrase_would_add_and_colours_its_cells() -> None:
     view, out = views(terminal=True)
     show_attack_table(view, TABLE, "lsb_keyed and spread_spectrum")
@@ -144,6 +152,7 @@ def test_a_damaged_copy_is_described_without_its_message() -> None:
     assert view.err.stream.getvalue() == "To try reading it yourself, use reveal on the damaged copy.\n"
 
 
+@pytest.mark.usefixtures("modern_console")
 def test_a_drawn_panel() -> None:
     view, out = views(terminal=True)
     show_attack(view, result(outcome=EXACT, encrypted=False, wrong_bits=0.0))
