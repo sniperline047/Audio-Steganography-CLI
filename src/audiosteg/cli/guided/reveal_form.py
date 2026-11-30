@@ -20,6 +20,7 @@ from audiosteg.core.signal_algorithm import SignalAlgorithm
 from audiosteg.errors import NoMessageError, WrongPassphraseError
 
 ANOTHER_FILE = ""
+EVERY_ONE = " every"
 UNDETECTED_QUESTION = "How was it hidden?"
 TRY_ANOTHER = "Try another passphrase"
 
@@ -59,7 +60,8 @@ class RevealForm:
         key = self.prompter.choose(
             UNDETECTED_QUESTION,
             [
-                Choice("Not sure: choose another file", value=ANOTHER_FILE),
+                Choice("Not sure: try my passphrase with each of them", value=EVERY_ONE),
+                Choice("Choose another file", value=ANOTHER_FILE),
                 *(algorithm_choice(key) for key in passphrase_only_here()),
             ],
         )
@@ -67,7 +69,8 @@ class RevealForm:
             raise GoBack
         self.result = None
         crypto.check_available()
-        self.hidden = find_message(self.file, algorithm=key, has_passphrase=True)
+        chosen = None if key == EVERY_ONE else key
+        self.hidden = find_message(self.file, algorithm=chosen, has_passphrase=True)
         return True
 
     def ask_passphrase(self) -> bool:
@@ -119,6 +122,6 @@ class RevealForm:
     def command(self, name: str) -> str | None:
         """Return the same command without the expected message and the passphrase, which it asks for."""
         words = ["audiosteg", name, path_word(self.file)]
-        if self.hidden is not None and self.hidden.algorithm is not None and not self.detected:
-            words += ["-a", self.hidden.algorithm]
+        if self.hidden is not None and not self.detected:
+            words += ["-p"] if self.hidden.algorithm is None else ["-a", self.hidden.algorithm]
         return command_line(*words)

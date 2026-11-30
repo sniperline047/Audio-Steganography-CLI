@@ -18,7 +18,7 @@ DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 REVEAL, VERIFY = (("What would you like to do?", DOWN * number + ENTER) for number in (1, 2))
 FILE = "WAV file with the hidden message:"
 UNDETECTED = "How was it hidden?"
-OTHER_FILE, KEYED = ((UNDETECTED, DOWN * number + ENTER) for number in range(2))
+EVERY_ONE, OTHER_FILE, KEYED = ((UNDETECTED, DOWN * number + ENTER) for number in range(3))
 NEXT = "What next?"
 NOT_ENCRYPTED = "This message was not encrypted, so anyone could have written it."
 
@@ -82,7 +82,7 @@ def test_a_back_out_of_the_question_leads_to_a_detected_file(
     result = guide(
         REVEAL,
         file("silent.wav"),
-        (UNDETECTED, DOWN * 3 + ENTER),
+        (UNDETECTED, DOWN * 4 + ENTER),
         file("silent.wav"),
         (UNDETECTED, ESCAPE),
         file("plain.wav"),
@@ -322,7 +322,7 @@ def test_a_message_in_patterns_that_a_passphrase_decides_can_be_chosen(
         SPREAD_SPECTRUM,
         passphrase="sésame",
     )
-    result = guide(REVEAL, file("spread.wav"), (UNDETECTED, DOWN * 2 + ENTER), passphrase("sésame"))
+    result = guide(REVEAL, file("spread.wav"), (UNDETECTED, DOWN * 3 + ENTER), passphrase("sésame"))
     assert (result.code, "\nin patterns\n" in result.text) == (0, True)
     assert "The same as a command: audiosteg reveal spread.wav -a spread_spectrum\n" in result.text
 
@@ -363,3 +363,27 @@ def test_every_note_about_an_undetected_message_fits_in_80_columns(
     notes = result.text[start : result.text.index("? How was it hidden?", start)]
     lines = [line for line in notes.splitlines() if line.strip()]
     assert len(lines) >= 2 and all(len(line) <= 80 for line in lines)
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_an_unsure_learner_can_try_the_passphrase_with_each_algorithm(
+    guide: Any, run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
+
+    hidden = str(tmp_path / "spread.wav")
+    encode(
+        str(make_wav(frames=noise_for("spread_spectrum"))),
+        hidden,
+        "found",
+        SPREAD_SPECTRUM,
+        passphrase="sésame",
+    )
+    result = guide(REVEAL, file("spread.wav"), EVERY_ONE, passphrase("sésame"))
+    assert (result.code, "\nfound\n" in result.text) == (0, True)
+    assert "The same as a command: audiosteg reveal spread.wav -p\n" in result.text
+    assert (
+        run("reveal", "spread.wav", "-p", hidden=("sésame",), terminals=("stdin", "stderr")).output == "found"
+    )
