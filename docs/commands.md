@@ -30,6 +30,7 @@ audiosteg hide song.wav -a lsb_2 -o secret.wav --message_file letter.txt
 printf "Hello" | audiosteg hide song.wav
 audiosteg hide song.flac -m "Hello"
 audiosteg hide song.mp3 -m "Hello"
+audiosteg hide sample_long -a phase -m "Hello" -o map.mp3 --bitrate 128
 ```
 
 | Option | Meaning |
@@ -39,7 +40,8 @@ audiosteg hide song.mp3 -m "Hello"
 | `-a`, `--algorithm` | `lsb` (default), `lsb_2`, `lsb_4`, `lsb_matching`, `lsb_parity`, `lsb_keyed`, `echo`, `spread_spectrum`, or `phase`. See [Algorithms](file_format.md). |
 | `-p`, `--passphrase` | Ask for a passphrase, twice, and encrypt the message. With `spread_spectrum`, the passphrase also decides the patterns. `lsb_keyed` always asks in a terminal. Anywhere else it needs `--passphrase_file`. |
 | `--passphrase_file FILE` | Read the passphrase from a file |
-| `-o`, `--output` | The new file. A name that ends in `.flac` gives a FLAC file, and `.aif`, `.aiff`, or `.aifc` an AIFF file. Any other name gives a WAV file, except `.mp3` and other lossy formats, which are refused. The default is the name of the input with `.stego` in front of its ending, in the current folder: `song.stego.flac` for a FLAC file, `song.stego.aif` for `song.aif`, and `song.stego.wav` for a WAV or MP3 file. |
+| `-o`, `--output` | The new file. A name that ends in `.flac` gives a FLAC file, `.aif`, `.aiff`, or `.aifc` an AIFF file, and `.mp3` an MP3 file with `echo`, `spread_spectrum`, or `phase` (the `lsb` family is refused, see [MP3 output](#mp3-output)). Any other name gives a WAV file, except other lossy formats, which are refused. The default is the name of the input with `.stego` in front of its ending, in the current folder: `song.stego.flac` for a FLAC file, `song.stego.aif` for `song.aif`, `song.stego.wav` for a WAV file, and for an MP3 file `song.stego.mp3` with `echo`, `spread_spectrum`, or `phase`, else `song.stego.wav`. |
+| `--bitrate KBPS` | The constant bitrate of an MP3 output, such as `128` or `128kbps` (default: 192, or the highest below it at a low sample rate). At least 96, or 64 with `phase`. Refused for any other output |
 | `--force` | Replace an existing output file |
 
 An option with a value can also be written as one word, such as `--message=-text`. Do not join short options: `-p` must stand alone.
@@ -51,6 +53,23 @@ If the output file exists, a terminal asks before replacing it; anywhere else, s
 `echo` needs the `signal` extra (`pip install ".[signal]"`). It holds very little, changes how the file sounds, and does not work with every sound: before anything is saved, `hide` reads the message back from its own result, and refuses the file if that fails. Then use another file or another algorithm. A sound that would become too loud is made quieter as a whole, and `hide` says by how much. `sample` is too short for it, so use `sample_long` to try it. With `echo`, a message of 5 bytes needs at least 9.5 seconds at 44,100 Hz, and an encrypted one about 23. See [echo](file_format.md#echo).
 
 `spread_spectrum` and `phase` need the `signal` extra too, and `hide` reads their messages back in the same way. `spread_spectrum` holds as much as `echo` and changes the sound much less, as a faint hiss. `phase` holds four times as much, and changes the sound about as much as `echo` by the numbers. With `-p`, `spread_spectrum` takes its patterns from the passphrase, so its message is not detected without it. A file that already holds a message of `echo` (for `spread_spectrum` and `phase`) or of `spread_spectrum` (for `phase`), which would be found before the new one, is refused. A message that only a passphrase finds (`lsb_keyed`, or `spread_spectrum` with `-p`) is refused if any older message is still detected after hiding. See [spread_spectrum](file_format.md#spread_spectrum) and [phase](file_format.md#phase).
+
+### MP3 output
+
+With `-o map.mp3`, `echo`, `spread_spectrum`, and `phase` save an MP3 file at a constant bitrate. Before anything is saved, `hide` encodes the MP3 in memory, decodes those bytes from the start, and reads the message back with the same algorithm and passphrase, starting from the weakest level (`echo` from 30%). The first level that reads back exactly, with room to spare, is saved. If a level reads back only with little room to spare, the strongest such one is saved with a warning that another decoder may fail. If none reads back, nothing is saved. `hide` then says the bitrate, the level, and the SNR of the change:
+
+```
+Message hidden
+Output: map.mp3
+Algorithm: phase
+Encrypted: no, anyone can read the message
+MP3: 192 kbps, read back before saving
+Level: 5 degrees, the weakest that survived
+SNR: 23.7 dB (the change for the message)
+Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about 1,105 samples and loses the message.
+```
+
+The `lsb` family is refused for MP3 output, before the message is asked for: `A message hidden with an lsb algorithm cannot be saved as MP3.`, with the advice to use `.wav`, `.flac`, or `.aiff`, or one of the three. So are a bitrate that the sample rate cannot have, such as 100 or 192 at 22,050 Hz, a sample rate that MP3 cannot have, and more than 2 channels. `reveal`, `verify`, `inspect`, and `compare` read the result like any MP3 file. The bitrates, the measured levels, and why only gapless-aware decoders keep the message are in [MP3 output](file_format.md#mp3-output).
 
 ## reveal
 
@@ -144,7 +163,7 @@ To see every number, add --details. To listen, add --play.
 | `--width COLUMNS` | The width of the waveforms, from 20 to 500. A terminal never gets more than fits. |
 | `--play [WHAT]` | Listen to `original`, `encoded`, or `difference`. Without a value, all three in this order. |
 | `--gain N` | Amplify the difference `N` times (1 or more). The default is as much as is safe. |
-| `--save_difference FILE` | Write the amplified difference to a WAV file, or a FLAC or AIFF file if `FILE` ends in `.flac` or `.aiff`. MP3 and other lossy formats are refused. |
+| `--save_difference FILE` | Write the amplified difference to a WAV file, or a FLAC or AIFF file if `FILE` ends in `.flac` or `.aiff`. MP3 and other lossy formats are refused; the refusal says that only `hide` saves MP3 files. |
 | `--force` | Replace an existing difference file |
 
 `--play` never takes a file name as its value. For files named `original`, `encoded`, or `difference` after it, write `./original`.
@@ -277,6 +296,7 @@ Every bit was read right. In a whole message, error correction repairs some wron
 Strengths
 - The bits are in the sound itself and not in the lowest bits of the samples.
 - Error correction repairs some bits that are read wrong.
+- It can be saved as MP3 with an echo of 30% or more, if hide reads it back first.
 Weaknesses
 - The echo can be heard, like a small room or a slightly metallic sound.
 - It holds very little: a minute of CD audio holds about 140 bytes.
@@ -345,6 +365,7 @@ Strengths
 - The change is much quieter than an echo, and silence can carry it too.
 - With a passphrase, the pattern comes from it, so the tool cannot find the message without it.
 - Error correction repairs some bits that are read wrong.
+- It can be saved as MP3 at 96 kbps or more, after hide reads it back.
 Weaknesses
 - It holds very little: a minute of CD audio holds about 140 bytes.
 - The change is a faint hiss, 14 to 34 dB below the sound, which may be heard in quiet parts.
@@ -407,6 +428,7 @@ Strengths
 - It holds four times as much as echo: a minute of CD audio holds about 620 bytes.
 - Mostly where the waves start changes, though the fades change loudness somewhat too.
 - Error correction repairs some bits that are read wrong.
+- It survives MP3 best: hide can save it as MP3 down to 64 kbps.
 Weaknesses
 - The change may be heard: measured as noise, it is only 7 to 14 dB below the included tune.
 - It does not work with silence, and badly with quiet 8-bit sound.
@@ -429,13 +451,13 @@ audiosteg attack sample_long --table -a phase --with low_pass:4000Hz
 
 | Option | Meaning |
 | --- | --- |
-| `--with ATTACK` | An attack and its value, such as `noise:30dB`, `gain:-6dB`, `bits:8`, `resample:22050Hz`, `cut_start:0.5s`, `cut_end:0.5s`, `shift:10ms`, `low_pass:4000Hz`, `high_pass:200Hz`, `echo:80ms`, `reverb:0.4s`, `invert`, `dc:1%`, or `mono`. Without a value, the default. Repeat it to apply several in order. With `--table`, only these |
+| `--with ATTACK` | An attack and its value, such as `noise:30dB`, `gain:-6dB`, `bits:8`, `resample:22050Hz`, `cut_start:0.5s`, `cut_end:0.5s`, `shift:10ms`, `low_pass:4000Hz`, `high_pass:200Hz`, `echo:80ms`, `reverb:0.4s`, `invert`, `dc:1%`, `mono`, or `mp3:128kbps` (needs `[formats]`). Without a value, the default. Repeat it to apply several in order. With `--table`, only these |
 | `--table` | Hide a message with every algorithm and try every attack on it. Writes no file |
 | `-m TEXT`, `--message_file FILE` | With `--table`, the message (default: the oath, 41 bytes) |
 | `-a`, `--algorithm` | With `--table`, only these algorithms (repeat it). Without it, the algorithm of the message, instead of detecting it |
 | `-p`, `--passphrase_file FILE` | Read an encrypted or keyed message, or with `--table` add `lsb_keyed` and `spread_spectrum` with the passphrase |
 | `--seed N` | The seed of `noise` and `reverb`, and with `--table` of the random choices of `lsb_matching` and `lsb_parity` (default: 7) |
-| `-o`, `--output` | The damaged copy (default: `INPUT.damaged.wav`, or `.flac` or `.aiff` for such input, in this folder) |
+| `-o`, `--output` | The damaged copy (default: `INPUT.damaged.wav`, or `.flac` or `.aiff` for such input, in this folder). MP3 is refused: to keep the result of `mp3`, save it as WAV |
 | `--force` | Replace an existing output file |
 
 See [What can the map survive?](robustness.md) for every attack, the measured tables, and what they mean.
@@ -459,7 +481,7 @@ The JSON document has `ok` and `command`, and:
 
 | Result | Other fields |
 | --- | --- |
-| `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo`, `spread_spectrum`, and `phase` do) |
+| `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo`, `spread_spectrum`, and `phase` do), `mp3` (`null` for a lossless file, else `bitrate_kbps`, `level`, `strain` (from 0 to 1), `comfortable` (`false` if the warning about another decoder was shown), and `snr_db` (or `null` if nothing changed)) |
 | `reveal` | `file`, `algorithm`, `encrypted`, `message` |
 | `verify` | `file`, `algorithm`, `encrypted`, `exact_match`, `percentage`, `expected_length`, `found_length` |
 | `inspect` | `file`, `format` (`WAV`, `FLAC`, `AIFF`, `AIFF-C`, or `MP3`), `name_problem` (such as `the name ends in .wav` for a FLAC file, or `null`), `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), `at_most` (if it is `true`, the sound decides how much really fits), and `empty_only` (`true` if `plain` is 0 but an empty plain message may still fit, for `echo`, `spread_spectrum`, and `phase`)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
@@ -504,6 +526,7 @@ If the output is closed (for example, by a pipe such as `| head`), the code is 1
 - A message that does not fit is refused at once, and only algorithms that can hold it are offered.
 - `lsb_keyed` always asks for a passphrase. If no message is detected in a file, Reveal and Verify offer to try a passphrase with each of them (as `reveal -p` does), another file, `lsb_keyed`, or `spread_spectrum` with a passphrase (only where NumPy is installed). Long notes and commands are broken into lines of at most 80 columns. For `spread_spectrum`, the encryption choice says that only the passphrase can then find the message. After a passphrase that finds nothing, try another or go back.
 - If a passphrase does not open an `echo` or `phase` message, try another or look for a `lsb_keyed` or `spread_spectrum` message in the same file.
+- After `echo`, `spread_spectrum`, or `phase`, Hide asks whether to save the copy losslessly or as MP3, if the sound can be MP3 and `[formats]` is installed, and then for the bitrate, with the usual one first. The `lsb` family is never offered MP3. A name typed with `.mp3` gets the usual bitrate.
 - `echo`, `spread_spectrum`, and `phase` are offered if the file is long enough. If not, the program says that the sound is too short. Without NumPy, its hint in the menus starts with `Needs [signal].`, and choosing it says how to install it.
 - Compare asks whether to show three lines, everything, or what you choose. It then offers to play the sounds, if the system has a player.
 - After each action, it shows the command that does the same. The message and the passphrase are never part of it. A command is not shown if a file name or another answer has characters that a shell could change.
@@ -530,14 +553,14 @@ The format of a file is told by its first bytes, not its name, so a FLAC file na
 | WAV | Uncompressed integer PCM, 8, 16, 24, or 32-bit | Yes | Nothing |
 | FLAC | 8, 16, or 24-bit | Yes, up to 24-bit, 8 channels, and 655,350 Hz | `[formats]` |
 | AIFF and AIFF-C | Integer PCM, 8, 16, 24, or 32-bit, in either byte order | Yes, as plain AIFF (also for a name that ends in `.aifc`), up to 32,767 channels and 1,073,741,823 Hz | `[formats]` |
-| MP3 | Yes, decoded to 16-bit | Never | `[formats]` |
+| MP3 | Yes, decoded to 16-bit | By `hide` with `echo`, `spread_spectrum`, or `phase`, at a constant bitrate, after the message is read back; mono or stereo at 8,000 to 48,000 Hz | `[formats]` |
 
 - WAV: the limit for encoding is 1 GiB. Streamed files with no stated audio size and files with padded samples are not supported. A truncated file (shorter than its header says) cannot be used for encoding; it can still be decoded if the whole message is there. Some PCM files use the "extensible" WAV header. Python 3.11 cannot read that header; Python 3.12 and newer can.
 - FLAC and AIFF keep every sample exactly, so every algorithm works on them and a message survives being saved and read again. A sound that the chosen format cannot hold, such as a 32-bit sound or one with 9 channels as FLAC, is refused before the program asks for the message. Use `.wav` or `.aiff`.
 - An AIFF file with two COMM chunks, or a sample rate that is not a usable number (below 1 Hz, 2³⁰ Hz or more, infinite), is refused rather than read with a guessed rate. A FLAC file that does not state its length (a streamed file) is refused too.
 - An MP3 file may start with a tag (ID3). A WAV or AIFF file behind such a tag is refused.
-- MP3 is lossy: it throws away details that ears do not notice. That wipes out a message of the `lsb` family, which lives in exactly such details. Messages of `echo`, `spread_spectrum`, and `phase` live in the sound itself and may survive some MP3 conversions, but nothing is promised: that has not been measured yet. `audiosteg` cannot write MP3, so a message is never saved as MP3. An MP3 file can be the cover: it is decoded to 16-bit samples and the copy is a WAV file with the same sample rate and channels. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
+- MP3 is lossy: it throws away details that ears do not notice. That wipes out a message of the `lsb` family, which lives in exactly such details, so it is never saved as MP3. Messages of `echo`, `spread_spectrum`, and `phase` live in the sound itself: `hide` saves them as MP3 only after reading them back from the MP3 bytes (see [MP3 output](#mp3-output)), and `attack --with mp3` measures how they survive. An MP3 file can be the cover: it is decoded to 16-bit samples, and the copy is a WAV file with the same sample rate and channels, or an MP3 file with `echo`, `spread_spectrum`, or `phase`. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
 - Floating point samples, μ-law, A-law, and other compressed kinds of WAV or AIFF are not supported.
 - The limit of 1 GiB holds for every file. A FLAC or MP3 file may hold at most 512 MiB of decoded sound, which is about 50 minutes of CD audio or 30 minutes of 48 kHz 24-bit stereo, and an AIFF file 1 GiB. The length is checked before anything is decoded, and again while an MP3 file is decoded, as MP3 files often only estimate it. A decoded file takes about as much memory as its decoded sound.
 - Only the sound is copied. Tags and other metadata, such as a title or cover art, are not copied to the new file.
-- Without `[formats]`, a FLAC, AIFF, or MP3 file is refused with `FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"`. So is a FLAC or AIFF output, before the message is asked for, as such a file could not be read back. WAV files still work.
+- Without `[formats]`, a FLAC, AIFF, or MP3 file is refused with `FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"`. So is a FLAC, AIFF, or MP3 output, before the message is asked for, as such a file could not be read back. WAV files still work.

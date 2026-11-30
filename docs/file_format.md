@@ -26,7 +26,7 @@
 
 Every algorithm works on samples as a PCM WAV file stores them: 8-bit samples unsigned, wider samples signed with the lowest byte first. A FLAC, AIFF, or MP3 file is decoded into exactly that form in memory first, so the algorithms and the container never see a difference. "The lowest byte" on this page always means the lowest byte in that form.
 
-Writing goes the other way. A FLAC file stores the same numbers losslessly, and an AIFF file stores them signed with the highest byte first (an 8-bit sample `s` of a WAV file becomes `s - 128`). Both conversions are exact, so reading the file again gives the same bytes and the same message. MP3 keeps only an approximation of the numbers. That wipes out the lowest bits, and so every message of the `lsb` family; `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` change the sound itself and may survive some conversions, but nothing is promised. A message is never saved as MP3. See [Audio files](commands.md#audio-files) for what each format supports.
+Writing goes the other way. A FLAC file stores the same numbers losslessly, and an AIFF file stores them signed with the highest byte first (an 8-bit sample `s` of a WAV file becomes `s - 128`). Both conversions are exact, so reading the file again gives the same bytes and the same message. MP3 keeps only an approximation of the numbers. That wipes out the lowest bits, and so every message of the `lsb` family, which is never saved as MP3. `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` change the sound itself, and `hide` saves them as MP3 only after it reads the message back from the MP3 bytes: see [MP3 output](#mp3-output). See [Audio files](commands.md#audio-files) for what each format supports.
 
 ## Capacity
 
@@ -219,7 +219,7 @@ Real recordings were not measured. The blocks, delays, and strengths were chosen
 
 The SNR was nearly the same for every sound, also for `sample` with random bits in its 92 blocks. So `compare` calls every such file Poor. SNR counts an echo as noise, although it follows the sound, so this is stricter than the ear, but the echo is far from hidden.
 
-**Nothing is promised about editing, compressing, or converting the audio.** It was not measured. Anyone who looks for echoes can find and read a message that is not encrypted.
+**Survival of editing and MP3 is measured, not promised:** see [What can the map survive?](robustness.md) and [MP3 output](#mp3-output). Anyone who looks for echoes can find and read a message that is not encrypted.
 
 Hiding a short message in a file of 1 GiB needs about 2 GiB of memory, and filling such a file with a message about 3.3 GiB. Reading needs little memory, whatever the size of the file. Only the first 208 blocks are read to detect a message.
 
@@ -305,7 +305,7 @@ These numbers were measured as for `ECHO`, with the same artificial sounds (ster
 | 0.1 | 20.0 dB | 17.2 / 20.0 dB |
 | 0.2 | 14.0 dB | 13.4 / 13.9 dB |
 
-The SNR is set by the strength and is the same for every 16-bit and 24-bit sound. In 8-bit files the smallest change of 1 step is larger than the strength asks for in quiet parts, so the SNR is lower. **Nothing is promised about editing, compressing, or converting the audio.** It was not measured. Anyone with this tool can read a message without a passphrase.
+The SNR is set by the strength and is the same for every 16-bit and 24-bit sound. In 8-bit files the smallest change of 1 step is larger than the strength asks for in quiet parts, so the SNR is lower. **Survival of editing and MP3 is measured, not promised:** see [What can the map survive?](robustness.md) and [MP3 output](#mp3-output). Anyone with this tool can read a message without a passphrase.
 
 ## phase
 
@@ -369,7 +369,86 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 
 **What fails:** silence, which has no phase to turn, and quiet 8-bit sound, whose pauses round to silence: only 5 of 10 sounds like speech in 8 bits were accepted, and only with the strongest margin. Channels that cancel each other when added still work, because every channel is turned towards the same direction. The SNR depends on how loud the used pitches are: it is lowest where they are most of the sound, as in speech at 8,000 Hz. Real recordings were not measured. The parameters were chosen by such measurements with a prototype: using pitches 8 to 31 read slightly fewer bits wrong (none instead of up to 0.3%) but cost 1 to 7 dB of SNR, and blocks of 512 or 1,024 frames also read every bit but hold a half or a quarter as much.
 
-**Nothing is promised about editing, compressing, or converting the audio.** It was not measured. Anyone who knows where to look can read a message that is not encrypted.
+**Survival of editing and MP3 is measured, not promised:** see [What can the map survive?](robustness.md) and [MP3 output](#mp3-output). Anyone who knows where to look can read a message that is not encrypted.
+
+## MP3 output
+
+`hide` saves a message of `ECHO`, `SPREAD_SPECTRUM`, or `PHASE` as MP3 when the output name ends in `.mp3`, and an MP3 input with one of them gets an MP3 copy by default. The `lsb` family is refused: MP3 throws away the lowest bits, exactly where it hides. It needs the `formats` extra, which bundles LAME (the encoder) and mpg123 (the decoder) inside libsndfile.
+
+### Bitrate
+
+The file has a constant bitrate (CBR): every second takes the same number of bits. Variable bitrates (VBR) are not offered. `--bitrate` chooses it, and the default is 192 kbps, or the highest below it where the sample rate cannot have 192. The bitrates are those of MP3 itself:
+
+| Sample rate | Bitrates (kbps) |
+| --- | --- |
+| 32,000, 44,100, and 48,000 Hz | 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320 |
+| 16,000, 22,050, and 24,000 Hz | 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160 |
+| 8,000, 11,025, and 12,000 Hz | 8, 16, 24, 32, 40, 48, 56, 64 |
+
+`hide` allows 96 kbps and up, and 64 kbps for `PHASE`, which survived it on every sound measured. So at 22,050 Hz it can use 96 to 160 kbps, and below 16,000 Hz only `PHASE` at 64. Other sample rates, such as 96,000 Hz, and more than 2 channels cannot be MP3 and are refused before the message is asked for. MP3 always decodes to 16-bit samples, whatever the input had.
+
+libsndfile does not take a bitrate. It takes a compression level from 0 to 1 (1 itself is refused, so 0.99 is the top) and turns it into one of the bitrates above. `core/mp3_file.py` keeps a level from the middle of the range that gives each bitrate, measured with libsndfile 1.2.2, and a test reads the bitrate back from the header of the first frame at every sample rate.
+
+The included `sample_long` (38.4 s, mono, 44,100 Hz, 3.4 MB as WAV) with `PHASE`:
+
+| Bitrate | 64 | 96 | 128 | 192 | 320 |
+| --- | --- | --- | --- | --- | --- |
+| Size | 308 KB | 461 KB | 615 KB | 923 KB | 1,538 KB |
+
+### Checked before saving
+
+MP3 decoders differ a little, and an encoder decides what to throw away from the whole sound, so the only way to know is to try. For each level, weakest first:
+
+1. Hide the message at that level, as for a WAV file, including the check that the result reads back as WAV and the refusal of older messages.
+2. Encode the result as MP3 in memory.
+3. Decode those exact bytes from the start, without seeking, as `reveal` will.
+4. Read the message with the same algorithm and passphrase. It counts only if it is read exactly, and its error correction was not strained: the hardest part needed at most half of what Reed-Solomon can correct (strain 0.5 or less, as for WAV).
+
+The first level that passes is saved, and `hide` says the bitrate, the level, and the SNR of the change for the message, measured before the encoder. If a level reads back exactly but only with strain above 0.5, the strongest such level is saved with a warning that another decoder may fail. If no level reads back, nothing is saved.
+
+| Algorithm | Levels for MP3 |
+| --- | --- |
+| `ECHO` | 30%, 40%, 50% (not 20%: at 20% the encoder smooths the echo away on nearly every sound) |
+| `SPREAD_SPECTRUM` | 2%, 5%, 10%, 20%, with or without a passphrase |
+| `PHASE` | margins of 5°, 30°, 60°, 90° |
+
+What `hide` chose for the oath on six sounds (`sample_long` and the five made-up sounds of [the robustness tables](robustness.md#measured-other-sounds)), with the SNR of the change. Every saved file read back with strain 0.5 or less:
+
+| Algorithm | Bitrate | `sample_long` | speech | music | tone | quiet | white |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `phase` | 64 | 30° (18.8 dB) | 30° (24.3 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
+| `phase` | 128 | 5° (21.5 dB) | 30° (24.3 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
+| `phase` | 192, 320 | 5° (21.5 dB) | 5° (27.0 dB) | 5° (29.0 dB) | 5° (34.0 dB) | 5° (25.6 dB) | 5° (22.2 dB) |
+| `spread_spectrum` | 96 to 320 | 5% (28.5 dB) | 5% (29.1 dB) | 5% (28.7 dB) | 2% (36.7 dB) | 5% (29.0 dB) | 10% (22.7 dB) |
+| `spread_spectrum` -p | 96 to 320 | 5% (26.2 dB) | 5% (26.4 dB) | 5% (26.4 dB) | 2% (34.4 dB) | 5% (26.4 dB) | 10% (20.4 dB) |
+| `echo` | 96 | 40% (10.5 dB) | 40% (11.1 dB) | 40% (10.8 dB) | refused | 40% (11.0 dB) | 30% (13.3 dB) |
+| `echo` | 128 to 320 | 30% (13.0 dB) | 40% (11.1 dB) | 30% (13.3 dB) | refused | 30% (13.4 dB) | 30% (13.3 dB) |
+
+`PHASE` at 96 kbps chose what it chose at 192. `ECHO` was refused on the steady tone at every bitrate: an echo of one pitch is that pitch again, a little later, and the encoder keeps too little of the difference. `SPREAD_SPECTRUM` usually needs 5% for MP3 where 2% was enough for WAV, and `PHASE` at low bitrates sometimes 30°.
+
+A wider survival matrix from the experiments behind this page, with the weakest level of each algorithm that reads back as WAV (as `hide` chooses for WAV files), on up to 13 sounds: speech, music, pink and quiet noise, mono and stereo, at 44,100 and 48,000 Hz. Each cell is how many sounds read back exactly:
+
+| Algorithm | 64 kbps | 96 kbps | 128 kbps | 160 kbps | 192 kbps | 256 kbps | 320 kbps |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `lsb` family (4 algorithms) | 0 of 9 each | | 0 of 9 each | | | | 0 of 8 each |
+| `echo` | 2 of 11 | 3 of 11 | 4 of 11 | 4 of 11 | 4 of 11 | 4 of 11 | 4 of 11 |
+| `spread_spectrum` | 8 of 12 | 11 of 12 | 11 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 |
+| `spread_spectrum` -p | 9 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 |
+| `phase` | 13 of 13 | 13 of 13 | 13 of 13 | 13 of 13 | 12 of 12 | 12 of 12 | 12 of 12 |
+
+That is why the lowest bitrate is 64 kbps for `PHASE` and 96 for the others, and why `ECHO` starts stronger: a message that does not survive is never saved, but a ladder that starts too weak would only waste tries.
+
+### What keeps the bits in place
+
+Every block starts at a fixed frame, so a shift of even 1 or 2 frames loses `SPREAD_SPECTRUM` and `PHASE`. An MP3 encoder adds silence at the start (its delay, 1,105 frames with LAME here) and pads the end. LAME writes both numbers into a tag in the first frame, and mpg123 removes exactly that much while decoding (gapless decoding), so the decoded sound has the same number of frames as the input and starts at the same frame. A test checks both, at 22,050 and 44,100 Hz, mono and stereo.
+
+**Only gapless-aware decoders keep that alignment.** A player or converter that ignores the LAME tag gives the sound back about 1,105 frames late, and every message is lost. Read the file with `audiosteg`, and share the MP3 file itself, not a copy that another program decoded and saved again.
+
+Three more facts from the experiments, each kept by a test:
+
+- libsndfile's MP3 writer garbles 16-bit stereo samples: the result was about half as loud, with an SNR of -1.3 dB. `audiosteg` always gives it floating point numbers (the sample divided by 2^(bits - 1)), which encode correctly at every sample width.
+- Decoding after a seek back to the start gave different samples at 22,050 Hz, so the file is decoded once, from the start.
+- Encoding the same sound twice gives the same bytes on one computer. Decoders on different processors may differ by 1 in a few samples, which is why a saved file needs room to spare (strain 0.5 or less) and not just an exact read.
 
 ## Security
 
@@ -379,6 +458,7 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 - A short or common passphrase can be guessed. Use a long one that you use nowhere else.
 - A lost passphrase cannot be recovered.
 - Two messages that only a passphrase finds can live side by side in one file, each with its own passphrase: hide with `SPREAD_SPECTRUM` first and then with `LSB_KEYED`, which changes only lowest bits. Neither is detected without its passphrase.
-- Editing the audio, or saving it in a lossy format such as MP3, destroys a message of the `lsb` family. Messages of `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` may survive some of it, but nothing is promised. Saving as WAV, FLAC, or AIFF keeps every message exactly. [What can the map survive?](robustness.md) measures 18 kinds of damage on six sounds.
+- Editing the audio, or saving it in a lossy format such as MP3, destroys a message of the `lsb` family. Messages of `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` may survive some of it, but nothing is promised. Saving as WAV, FLAC, or AIFF keeps every message exactly. [What can the map survive?](robustness.md) measures 20 kinds of damage on six sounds, MP3 among them.
+- An MP3 file made by `hide` was read back on this computer before it was saved. Another computer's decoder may differ by 1 in a few samples, and a decoder that ignores the gapless tag loses the message (see [MP3 output](#mp3-output)).
 
 This is a learning project and has not been audited.

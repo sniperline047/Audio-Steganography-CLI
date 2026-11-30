@@ -256,23 +256,46 @@ I solemnly swear that I am up to no good.
 
 The included tune is 378 KB as a WAV file and `map.flac` is 114 KB, with the same samples. AIFF, Apple's cousin of WAV, keeps every sample too: use `-o map.aiff`. Give `hide` a FLAC or AIFF file and the copy stays FLAC or AIFF.
 
-**Why not MP3?** MP3 makes files small in another way: it throws away tiny details that ears don't notice. The `lsb` family hides the message in exactly those details, so an MP3 copy is a map with the ink scrubbed off. `echo`, `spread_spectrum`, and `phase` write in the sound itself, so their map may survive some MP3 conversions, like ink that soaked into the parchment, but nobody promises it. `audiosteg` can't write MP3 anyway, so it refuses:
+### 9. Soak the map into an MP3
+
+MP3 makes files small in another way: it throws away tiny details that ears don't notice. The `lsb` family hides the message in exactly those details, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
 
 ```bash
 audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.mp3
 ```
 
 ```
-Error: A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny details that ears do not notice, and that can damage or wipe out the message.
-Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample, and the message, exactly.
+Error: A message hidden with an lsb algorithm cannot be saved as MP3. The lsb algorithms hide bits in the tiniest details of the samples, and MP3 makes files small by throwing away exactly those details.
+Choose an output name that ends in .wav, .flac, or .aiff, or hide with phase, spread_spectrum, or echo, which can be saved as MP3.
 ```
 
-An MP3 file can still be the tune you start from: `audiosteg hide song.mp3 -m "Hi"` reads it and saves the copy as `song.stego.wav`.
+`phase`, `spread_spectrum`, and `echo` write in the sound itself, like ink that soaked into the parchment, so their map can survive. Before anything is saved, `hide` encodes the MP3 in memory, decodes those exact bytes, and reads the map back. If the weakest level doesn't survive, it tries a stronger one, and if none does, it saves nothing:
+
+```bash
+audiosteg hide sample_long -a phase -m "Mischief managed." -o map.mp3
+audiosteg reveal map.mp3
+```
+
+```
+Message hidden
+Output: map.mp3
+Algorithm: phase
+Encrypted: no, anyone can read the message
+MP3: 192 kbps, read back before saving
+Level: 5 degrees, the weakest that survived
+SNR: 23.7 dB (the change for the message)
+Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about 1,105 samples and loses the message.
+Mischief managed.
+```
+
+`map.mp3` is 923 KB; the same map as a WAV file is 3.4 MB. Choose the bitrate with `--bitrate 128`: 96 kbps or more, or 64 for `phase`. Honest again: `phase` survived MP3 on every sound measured, `spread_spectrum` on nearly every one, and `echo` needs a loud echo and still fails on some sounds, such as a steady tone. Details: [MP3 output](docs/file_format.md#mp3-output).
+
+An MP3 file can also be the tune you start from: `audiosteg hide song.mp3 -m "Hi"` reads it and saves `song.stego.wav`, and with `-a phase` it saves `song.stego.mp3`.
 
 > [!TIP]
-> Share the file as WAV, FLAC, or AIFF: they keep every sample, and the map, exactly. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes an `lsb` map clean, and may smudge the others. Tags such as the title or artist are not copied to the new file.
+> Share the file as it was saved. WAV, FLAC, and AIFF keep every sample, and the map, exactly. Converting it to MP3 again, editing it, or sending it through an app that compresses audio wipes an `lsb` map clean, and may smudge the others. Tags such as the title or artist are not copied to the new file.
 
-### 9. What spells can the map survive?
+### 10. What spells can the map survive?
 
 A real map gets rained on, folded, and dropped in the lake. `attack` does that to a copy of your file, on purpose, and then checks whether the message is still there, **without ever showing the message**. It needs the `[signal]` extra:
 
@@ -292,7 +315,7 @@ Hidden bits changed: 52%
 
 A whisper of hiss, 30 dB quieter than the tune, and the `lsb` map is gone: about half of its bits are wrong, which is as good as random. Try `--with invert` (the sound upside down) and the same map survives, because `-x` has the same lowest bit as `x`. Chain spells with more `--with`, such as `--with gain:-6dB --with echo:80ms`.
 
-Want the whole duel at once? `--table` hides the oath with every algorithm, casts 18 spells on each copy, and shows what survived, with a line on why. Four rows of it, for the three that hide in the sound itself:
+Want the whole duel at once? `--table` hides the oath with every algorithm, casts 20 spells on each copy, and shows what survived, with a line on why. Four rows of it, for the three that hide in the sound itself:
 
 ```bash
 audiosteg attack sample_long --table
@@ -314,7 +337,9 @@ The honest scorecard, measured on six sounds:
 - `invert` is a weak spot of `spread_spectrum` and `phase`: they read every bit the wrong way round (100% wrong), so the map vanishes, though ears hear no difference.
 - A damaged map is never read out as the wrong words: checksums and error correction catch it.
 
-Every table, every spell, and why: [What can the map survive?](docs/robustness.md) MP3 isn't one of the spells yet; that's [issue #15](https://github.com/sniperline047/Audio-Steganography-CLI/issues/15).
+- `--with mp3:128kbps` turns a copy into an MP3 file and back. Every `lsb` map is gone; `phase` and `spread_spectrum` maps came back exactly on all six sounds measured, down to 96 kbps.
+
+Every table, every spell, and why: [What can the map survive?](docs/robustness.md)
 
 ## Arguments
 

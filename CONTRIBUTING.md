@@ -42,6 +42,14 @@ libmpg123, inside libsndfile, prints lines of its own to stderr for some damaged
 
 MP3 is decoded once, from the start, without seeking. A seek to the start changes what libsndfile decodes, and decoders on different processors may differ by 1 in a few samples, so a test only compares an MP3 file with soundfile's decoding on the same computer, never with a stored hash.
 
+`core/mp3_file.py` writes MP3 files for `hide` and the `mp3` attack, and decodes them in memory with the same reader as a saved file. Three things to know before changing it:
+
+- libsndfile's MP3 writer garbles 16-bit stereo samples (about half as loud, SNR -1.3 dB). Always give it floating point numbers, the sample divided by 2^(bits - 1), as `encode` does; a test checks stereo.
+- libsndfile takes a compression level, not a bitrate, and refuses 1.0. The table of levels gives the middle of the range of levels for each bitrate, measured with libsndfile 1.2.2. A test reads the bitrate back from the first frame header at every MP3 sample rate, so a new libsndfile that maps levels differently fails it.
+- Never seek. The decoded sound has the same length and first frame as the input only because LAME writes its delay into a tag and mpg123 removes it while reading from the start; a test checks the length and that the offset is 0.
+
+The verify loop of `hide` lives in `hide_in_mp3` in `core/stego_file.py`: each level of `mp3_levels` is hidden, encoded, decoded, and read, and only a level that reads back exactly is saved. Tests never compare MP3 bytes with a stored hash.
+
 ## Project layout
 
 ```
@@ -104,6 +112,7 @@ Audio-Steganography-CLI/
 │   │   ├── header.py       The container around a message
 │   │   ├── keyed.py        Containers scattered by a key
 │   │   ├── message_codec.py Message and bit conversion
+│   │   ├── mp3_file.py     Write MP3 at a constant bitrate, decode it in memory
 │   │   ├── other_formats.py FLAC, AIFF, and MP3 with soundfile
 │   │   ├── protection.py   Error correction around a container
 │   │   ├── reed_solomon.py Correcting wrong bytes
