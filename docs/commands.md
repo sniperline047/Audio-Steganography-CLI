@@ -19,13 +19,15 @@ The word `sample` as the input of `hide`, `inspect`, `compare`, or `explain --fi
 
 ## hide
 
-Hides a message in a copy of a WAV file. The input file is never changed.
+Hides a message in a copy of an audio file: WAV, FLAC, AIFF, or MP3. The input file is never changed. See [Audio files](#audio-files).
 
 ```bash
 audiosteg hide song.wav -m "Meet me at noon"
 audiosteg hide song.wav -p
 audiosteg hide song.wav -a lsb_2 -o secret.wav --message_file letter.txt
 printf "Hello" | audiosteg hide song.wav
+audiosteg hide song.flac -m "Hello"
+audiosteg hide song.mp3 -m "Hello"
 ```
 
 | Option | Meaning |
@@ -35,7 +37,7 @@ printf "Hello" | audiosteg hide song.wav
 | `-a`, `--algorithm` | `lsb` (default), `lsb_2`, `lsb_4`, `lsb_matching`, `lsb_parity`, `lsb_keyed`, `echo`, `spread_spectrum`, or `phase`. See [Algorithms](file_format.md). |
 | `-p`, `--passphrase` | Ask for a passphrase, twice, and encrypt the message. With `spread_spectrum`, the passphrase also decides the patterns. `lsb_keyed` always asks in a terminal. Anywhere else it needs `--passphrase_file`. |
 | `--passphrase_file FILE` | Read the passphrase from a file |
-| `-o`, `--output` | The new file. The default is the name of the input with `.stego.wav`, in the current folder. |
+| `-o`, `--output` | The new file. A name that ends in `.flac` gives a FLAC file, and `.aif`, `.aiff`, or `.aifc` an AIFF file. Any other name gives a WAV file, except `.mp3` and other lossy formats, which are refused. The default is the name of the input with `.stego` in front of its ending, in the current folder: `song.stego.flac` for a FLAC file, `song.stego.aif` for `song.aif`, and `song.stego.wav` for a WAV or MP3 file. |
 | `--force` | Replace an existing output file |
 
 An option with a value can also be written as one word, such as `--message=-text`. Do not join short options: `-p` must stand alone.
@@ -86,7 +88,7 @@ The score is the number of matching character positions divided by the longer me
 
 ## inspect
 
-Describes a WAV file: its format, how much each algorithm can hide in it, and whether it holds a message. It never reads or shows a message and never asks for a passphrase.
+Describes an audio file: its format, how much each algorithm can hide in it, and whether it holds a message. It never reads or shows a message and never asks for a passphrase.
 
 ```bash
 audiosteg hide sample -m "Hello"
@@ -140,7 +142,7 @@ To see every number, add --details. To listen, add --play.
 | `--width COLUMNS` | The width of the waveforms, from 20 to 500. A terminal never gets more than fits. |
 | `--play [WHAT]` | Listen to `original`, `encoded`, or `difference`. Without a value, all three in this order. |
 | `--gain N` | Amplify the difference `N` times (1 or more). The default is as much as is safe. |
-| `--save_difference FILE` | Write the amplified difference to a WAV file |
+| `--save_difference FILE` | Write the amplified difference to a WAV file, or a FLAC or AIFF file if `FILE` ends in `.flac` or `.aiff` |
 | `--force` | Replace an existing difference file |
 
 `--play` never takes a file name as its value. For files named `original`, `encoded`, or `difference` after it, write `./original`.
@@ -494,6 +496,19 @@ The numbered menu of earlier versions is gone, so scripts that typed its numbers
 
 ## Audio files
 
-- An uncompressed integer PCM WAV file (8, 16, 24, or 32-bit). The limit for encoding is 1 GiB. Streamed files with no stated audio size and files with padded samples are not supported. A truncated file (shorter than its header says) cannot be used for encoding; it can still be decoded if the whole message is there.
+The format of a file is told by its first bytes, not its name, so a FLAC file named `song.wav` is read as FLAC. `inspect` then says so: `Format: 16-bit FLAC (the name ends in .wav)`. The end of the output name chooses the format of a new file.
 
-Some PCM files use the "extensible" WAV header. Python 3.11 cannot read that header; Python 3.12 and newer can.
+| Format | Read | Written | Needs |
+| --- | --- | --- | --- |
+| WAV | Uncompressed integer PCM, 8, 16, 24, or 32-bit | Yes | Nothing |
+| FLAC | 8, 16, or 24-bit | Yes, up to 24-bit | `[formats]` |
+| AIFF and AIFF-C | Integer PCM, 8, 16, 24, or 32-bit, in either byte order | Yes, as plain AIFF | `[formats]` |
+| MP3 | Yes, decoded to 16-bit | Never | `[formats]` |
+
+- WAV: the limit for encoding is 1 GiB. Streamed files with no stated audio size and files with padded samples are not supported. A truncated file (shorter than its header says) cannot be used for encoding; it can still be decoded if the whole message is there. Some PCM files use the "extensible" WAV header. Python 3.11 cannot read that header; Python 3.12 and newer can.
+- FLAC and AIFF keep every sample exactly, so every algorithm works on them and a message survives being saved and read again. A 32-bit sound cannot be saved as FLAC: the program refuses before it asks for the message. Use `.wav` or `.aiff`.
+- MP3 throws away details that ears do not notice, and a message lives in exactly such details, so a message is never saved as MP3. An MP3 file can be the cover: it is decoded to 16-bit samples and the copy is a WAV file with the same sample rate and channels. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
+- Floating point samples, μ-law, A-law, and other compressed kinds of WAV or AIFF are not supported.
+- The limit of 1 GiB holds for the file and for its decoded sound, which is checked before anything is decoded.
+- Only the sound is copied. Tags and other metadata, such as a title or cover art, are not copied to the new file.
+- Without `[formats]`, a FLAC, AIFF, or MP3 file is refused with `FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"`. WAV files still work.

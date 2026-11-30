@@ -22,6 +22,12 @@
 
 `LSB_KEYED`, `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` are described [below](#lsb_keyed). Everything on this page about samples and their lowest bytes is about the others; `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` change whole blocks of sound.
 
+## Other audio formats
+
+Every algorithm works on samples as a PCM WAV file stores them: 8-bit samples unsigned, wider samples signed with the lowest byte first. A FLAC, AIFF, or MP3 file is decoded into exactly that form in memory first, so the algorithms and the container never see a difference. "The lowest byte" on this page always means the lowest byte in that form.
+
+Writing goes the other way. A FLAC file stores the same numbers losslessly, and an AIFF file stores them signed with the highest byte first (an 8-bit sample `s` of a WAV file becomes `s - 128`). Both conversions are exact, so reading the file again gives the same bytes and the same message. MP3 keeps only an approximation of the numbers, which is why a message is never saved as MP3. See [Audio files](commands.md#audio-files) for what each format supports.
+
 ## Capacity
 
 For an audio file with `n` samples (counting every channel), the largest message is:
