@@ -17,7 +17,7 @@ from audiosteg.core import stego_file
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 REVEAL, VERIFY = (("What would you like to do?", DOWN * number + ENTER) for number in (1, 2))
-FILE = "WAV file with the hidden message:"
+FILE = "Audio file with the hidden message:"
 UNDETECTED = "How was it hidden?"
 EVERY_ONE, OTHER_FILE, KEYED = ((UNDETECTED, DOWN * number + ENTER) for number in range(3))
 NEXT = "What next?"

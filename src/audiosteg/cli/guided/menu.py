@@ -14,7 +14,7 @@ from audiosteg.cli.guided.equivalent import command_lines, path_word
 from audiosteg.cli.guided.explain_form import ExplainForm
 from audiosteg.cli.guided.hide_form import HideForm
 from audiosteg.cli.guided.inspect_form import InspectForm
-from audiosteg.cli.guided.prompter import EXPECTED_ERRORS, GoBack, Prompter, note
+from audiosteg.cli.guided.prompter import EXPECTED_ERRORS, GoBack, Prompter, note, show_problem
 from audiosteg.cli.guided.reveal_form import RevealForm
 from audiosteg.cli.views import View
 
@@ -141,7 +141,7 @@ class Guide:
                 action()
             except EXPECTED_ERRORS as error:
                 self.failed = True
-                self.view.show_error(error, None, 1)
+                show_problem(self.view, error)
             self.view.note("")
         return 1 if self.failed else 0
 

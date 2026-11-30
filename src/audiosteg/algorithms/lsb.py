@@ -35,7 +35,7 @@ LSB = Algorithm(
     ),
     weaknesses=(
         "It holds less than LSB_2.",
-        "Editing, compressing, or converting the audio destroys the message.",
+        "Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.",
         "Anyone who looks at the lowest bits can find the message.",
     ),
 )
@@ -52,7 +52,7 @@ LSB_2 = Algorithm(
     ),
     weaknesses=(
         "A sample can change more than with LSB, so it adds more noise.",
-        "Editing, compressing, or converting the audio destroys the message.",
+        "Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.",
         "Anyone who looks at the lowest bits can find the message.",
     ),
 )

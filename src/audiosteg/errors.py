@@ -14,7 +14,7 @@ class NoMessageError(StegoError):
 
 
 class UnsupportedFormatError(StegoError):
-    """The WAV file or the hidden message has a format that cannot be read."""
+    """The audio file or the hidden message has a format that cannot be read or written."""
 
 
 class InvalidMessageError(StegoError):

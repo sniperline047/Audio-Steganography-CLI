@@ -34,12 +34,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -r requirements_dev.txt "${{ matrix.extras && '.[crypto,signal]' || '.' }}"
+      - run: python -m pip install -r requirements_dev.txt "${{ matrix.extras && '.[crypto,signal,formats]' || '.' }}"
       - name: Check that the installed package is tested
         run: python -c "import audiosteg; assert 'site-packages' in audiosteg.__file__, audiosteg.__file__"
       - name: Check that the extras are missing
         if: ${{ !matrix.extras }}
-        run: python -c "from importlib.util import find_spec; assert not any(map(find_spec, ('cryptography', 'numpy')))"
+        run: python -c "from importlib.util import find_spec; assert not any(map(find_spec, ('cryptography', 'numpy', 'soundfile')))"
       - name: Test without the extras
         if: ${{ !matrix.extras }}
         run: python -m pytest
@@ -48,6 +48,7 @@ jobs:
         env:
           AUDIOSTEG_REQUIRE_CRYPTO: "1"
           AUDIOSTEG_REQUIRE_SIGNAL: "1"
+          AUDIOSTEG_REQUIRE_FORMATS: "1"
         run: python -m pytest --cov --cov-report=term-missing --cov-report=json
       - name: Add coverage to the job summary
         if: ${{ !cancelled() && matrix.extras && matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && hashFiles('.coverage') != '' }}
@@ -74,7 +75,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      - run: python -m pip install -r requirements_dev.txt ".[crypto,signal]"
+      - run: python -m pip install -r requirements_dev.txt ".[crypto,signal,formats]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
@@ -87,7 +88,7 @@ jobs:
           extras = project["optional-dependencies"].values()
           print(*project["dependencies"], *[package for extra in extras for package in extra], sep="\n")
           EOF
-          for name in rich questionary cryptography numpy; do grep -q "^$name" "$RUNNER_TEMP/runtime.txt"; done
+          for name in rich questionary cryptography numpy soundfile; do grep -q "^$name" "$RUNNER_TEMP/runtime.txt"; done
           pip-audit -r requirements_dev.txt -r "$RUNNER_TEMP/runtime.txt"
       - name: Check that the sample audio is reproducible
         run: |
@@ -126,18 +127,23 @@ jobs:
           python -m venv "$RUNNER_TEMP/clean"
           python -m venv "$RUNNER_TEMP/clean_crypto"
           python -m venv "$RUNNER_TEMP/clean_signal"
+          python -m venv "$RUNNER_TEMP/clean_formats"
           "$RUNNER_TEMP/clean/bin/python" -m pip install "$wheel"
           "$RUNNER_TEMP/clean_crypto/bin/python" -m pip install "${wheel}[crypto]"
           "$RUNNER_TEMP/clean_signal/bin/python" -m pip install "${wheel}[signal]"
+          "$RUNNER_TEMP/clean_formats/bin/python" -m pip install "${wheel}[formats]"
           "$RUNNER_TEMP/clean/bin/python" -m pip check
           "$RUNNER_TEMP/clean_crypto/bin/python" -m pip check
           "$RUNNER_TEMP/clean_signal/bin/python" -m pip check
+          "$RUNNER_TEMP/clean_formats/bin/python" -m pip check
           missing='from importlib.util import find_spec; import sys; assert not any(map(find_spec, sys.argv[1:]))'
-          "$RUNNER_TEMP/clean/bin/python" -c "$missing" cryptography numpy
-          "$RUNNER_TEMP/clean_crypto/bin/python" -c "$missing" numpy
+          "$RUNNER_TEMP/clean/bin/python" -c "$missing" cryptography numpy soundfile
+          "$RUNNER_TEMP/clean_crypto/bin/python" -c "$missing" numpy soundfile
           "$RUNNER_TEMP/clean_crypto/bin/python" -c "import cryptography"
-          "$RUNNER_TEMP/clean_signal/bin/python" -c "$missing" cryptography
+          "$RUNNER_TEMP/clean_signal/bin/python" -c "$missing" cryptography soundfile
           "$RUNNER_TEMP/clean_signal/bin/python" -c "import numpy"
+          "$RUNNER_TEMP/clean_formats/bin/python" -c "$missing" cryptography
+          "$RUNNER_TEMP/clean_formats/bin/python" -c "import soundfile"
       - name: Hide and read a message from an empty folder
         run: |
           set -euo pipefail
@@ -148,6 +154,7 @@ jobs:
           plain="$RUNNER_TEMP/clean/bin"
           crypto="$RUNNER_TEMP/clean_crypto/bin"
           signal="$RUNNER_TEMP/clean_signal/bin"
+          formats="$RUNNER_TEMP/clean_formats/bin"
           "$plain/audiosteg" --version
           "$plain/audiosteg" algorithms --json | python -m json.tool
           for algorithm in lsb lsb_2 lsb_4 lsb_parity lsb_matching; do
@@ -188,6 +195,21 @@ jobs:
             done
             rm sample_long.stego.wav
           done
+          for name in map.flac map.aiff; do
+            "$formats/audiosteg" hide sample -m "$oath" -o "$name"
+            test "$("$formats/audiosteg" reveal "$name")" = "$oath"
+            "$formats/audiosteg" inspect "$name" --json | jq -e '.format == "FLAC" or .format == "AIFF"'
+            "$formats/audiosteg" compare sample "$name" --json | jq -e '.quality == "Excellent"'
+            if "$plain/audiosteg" reveal "$name" 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
+            grep -F 'pip install ".[formats]"' "$RUNNER_TEMP/missing.txt"
+            rm "$name"
+          done
+          if "$formats/audiosteg" hide sample -m "$oath" -o map.mp3 2> "$RUNNER_TEMP/mp3.txt"; then exit 1; fi
+          grep -F "cannot be saved as MP3" "$RUNNER_TEMP/mp3.txt"
+          "$formats/python" -c "import numpy, soundfile; soundfile.write('tune.mp3', numpy.zeros((22050, 2), 'float32'), 22050)"
+          "$formats/audiosteg" hide tune.mp3 -m "$oath"
+          test "$("$formats/audiosteg" reveal tune.stego.wav)" = "$oath"
+          rm tune.mp3 tune.stego.wav
           test "$(ls)" = key.txt
 
   badge:

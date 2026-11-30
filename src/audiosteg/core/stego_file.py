@@ -1,4 +1,4 @@
-"""Hide a message in a WAV file and read it back, one group of samples at a time."""
+"""Hide a message in an audio file and read it back, one group of samples at a time."""
 
 import wave
 from collections.abc import Callable, Iterable
@@ -7,6 +7,7 @@ from typing import TypeGuard
 
 from audiosteg.core import crypto, keyed, signal_file, signal_keyed
 from audiosteg.core.algorithm import Algorithm
+from audiosteg.core.audio_format import check_writable, output_format
 from audiosteg.core.header import (
     HEADER_SIZE,
     Header,
@@ -26,8 +27,9 @@ from audiosteg.core.message_codec import (
 from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
 from audiosteg.core.wav_io import (
     AudioData,
+    check_output_library,
     count_sample_bytes,
-    open_pcm_wav,
+    open_audio,
     read_audio,
     read_first_bytes,
     write_audio,
@@ -144,7 +146,7 @@ def encode(
     overwrite: bool = False,
 ) -> None:
     """
-    Hide a message in a copy of a WAV file.
+    Hide a message in a copy of an audio file. The end of the output name chooses its format.
 
     :param input_path: Path to the original audio file
     :param output_path: Path to the new audio file
@@ -199,7 +201,10 @@ def hide_message(
     message_bytes = message_to_bytes(message)
     output_path = normalize_output_path(output_path)
     check_output_path(input_path, output_path, overwrite)
+    audio_format = output_format(output_path)
+    check_output_library(audio_format)
     audio = read_audio(input_path)
+    check_writable(audio_format, audio.sample_width)
     samples = len(audio.frames) // audio.sample_width
     check_capacity(len(message_bytes), samples, algorithm, passphrase is not None, audio.channels)
 
@@ -244,7 +249,7 @@ def find_header(audio: wave.Wave_read, path: str, algorithm: Algorithm | SignalA
 
 def read_header(path: str, algorithm: Algorithm | SignalAlgorithm) -> Header | None:
     """Return the header of a hidden message, or None if this algorithm finds no message."""
-    with open_pcm_wav(path) as audio:
+    with open_audio(path) as audio:
         return find_header(audio, path, algorithm)
 
 
@@ -260,7 +265,7 @@ def read_container(
 
 def decode(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str | None = None) -> str:
     """
-    Read a hidden message from a WAV file.
+    Read a hidden message from an audio file.
 
     :param path: Path to the encoded audio file
     :param algorithm: The algorithm that was used to hide the message
@@ -270,7 +275,7 @@ def decode(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str
     check_algorithm(algorithm)
     check_key(algorithm, passphrase)
     passphrase_bytes = None if passphrase is None else crypto.passphrase_to_bytes(passphrase)
-    with open_pcm_wav(path) as audio:
+    with open_audio(path) as audio:
         if isinstance(algorithm, Algorithm) and algorithm.keyed and passphrase_bytes is not None:
             samples = count_sample_bytes(audio, path) // audio.getsampwidth()
             return bytes_to_message(keyed.read_message(audio, samples, passphrase_bytes, algorithm))

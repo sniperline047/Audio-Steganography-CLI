@@ -12,7 +12,8 @@ from prompt_toolkit.output import DummyOutput
 from questionary import Choice
 
 from audiosteg.cli.guided import prompter as prompter_module
-from audiosteg.cli.guided.prompter import GoBack, Prompter
+from audiosteg.cli.guided.prompter import GoBack, Prompter, show_problem
+from audiosteg.errors import UnsupportedFormatError
 
 DOWN, UP, ENTER = "\x1b[B", "\x1b[A", "\r"
 MENU = "What would you like to do?"
@@ -102,7 +103,7 @@ def test_an_unsafe_default_is_shown_escaped_but_used_as_it_is(
     result = guide(
         (MENU, ENTER),
         ("Which audio file?", DOWN + ENTER),
-        ("Path of the WAV file:", f"gpj\u202e.wav{ENTER}"),
+        ("Path of the audio file:", f"gpj\u202e.wav{ENTER}"),
         ("Message to hide:", f"x{ENTER}"),
         ("Which algorithm?", ENTER),
         ("Output file [gpj\\u202e.stego.wav]:", ENTER),
@@ -115,7 +116,7 @@ def test_an_interrupt_from_outside_is_not_lost(guide: Any) -> None:
     def interrupt(application: Any) -> None:
         application.key_processor.send_sigint()
 
-    for number, question in ((0, "Which audio file?"), (1, "WAV file with the hidden message")):
+    for number, question in ((0, "Which audio file?"), (1, "Audio file with the hidden message")):
         result = guide((MENU, DOWN * number + ENTER), (question, interrupt), leave=False)
         assert result.code == 130
 
@@ -124,7 +125,7 @@ def test_a_terminal_that_closes_ends_the_program(guide: Any) -> None:
     def close(application: Any) -> None:
         application.exit(exception=OSError(5, "Input/output error"))
 
-    result = guide((MENU, DOWN + ENTER), ("WAV file with the hidden message", close), leave=False)
+    result = guide((MENU, DOWN + ENTER), ("Audio file with the hidden message", close), leave=False)
     assert result.code == 1
     assert "Error: The terminal was closed." in result.text
 
@@ -177,3 +178,31 @@ def test_a_note_is_split_between_words_into_lines_of_80_columns() -> None:
     assert all(len(line) <= 80 for line in lines) and " ".join(lines) == text
     assert fit_lines("x" * 90 + " y") == ["x" * 90, "y"]
     assert fit_lines("") == [""]
+
+
+class Notes:
+    """A view that remembers its notes."""
+
+    def __init__(self) -> None:
+        self.lines: list[tuple[str, str]] = []
+
+    def note(self, text: str, style: str = "") -> None:
+        self.lines.append((text, style))
+
+
+def test_an_error_is_shown_with_its_advice_between_words() -> None:
+    error = UnsupportedFormatError("word " * 30 + "throwing away the tiny details that ears do not notice.")
+    error.add_note("Choose an output name that ends in .wav or .aiff.")
+    view = Notes()
+    show_problem(view, error)  # type: ignore[arg-type]
+    lines = [text for text, _ in view.lines]
+    assert all(len(line) <= 80 for line in lines)
+    assert " ".join(lines) == f"Error: {error} Choose an output name that ends in .wav or .aiff."
+    assert {style for text, style in view.lines if text.startswith(("Error", "word"))} == {"bold red"}
+    assert view.lines[-1] == ("Choose an output name that ends in .wav or .aiff.", "")
+
+
+def test_an_error_without_advice_is_shown_alone() -> None:
+    view = Notes()
+    show_problem(view, FileExistsError("exists"))  # type: ignore[arg-type]
+    assert view.lines == [("Error: exists", "bold red")]

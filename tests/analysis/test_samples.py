@@ -119,7 +119,7 @@ def test_every_property_that_differs_is_named(
     with pytest.raises(UnsupportedFormatError) as error, open_pair(*paths):
         pass
     assert str(error.value) == f"The files cannot be compared. {reason}"
-    assert error.value.__notes__ == ["Compare a WAV file with the copy of it that hide made."]
+    assert error.value.__notes__ == ["Compare an audio file with the copy of it that hide made."]
 
 
 @pytest.mark.parametrize("name", ["original", "encoded"])
@@ -147,3 +147,14 @@ def test_a_file_that_gets_shorter_while_it_is_read(make_wav: Callable[..., Path]
         os.truncate(path, path.stat().st_size - 1)
         with pytest.raises(UnsupportedFormatError, match="shorter than its header says"):
             list(read_blocks(pair.original, Part(0, 1_000_000)))
+
+
+@pytest.mark.needs_formats
+def test_two_files_of_another_format_are_decoded_once_each(
+    make_sound: Callable[..., Path], count_decodes: list[str]
+) -> None:
+    original = str(make_sound("a.flac", bytes(16000), sample_width=2))
+    encoded = str(make_sound("b.aiff", bytes(16000), sample_width=2))
+    with open_pair(original, encoded) as pair:
+        assert pair.frames == 8000
+    assert sorted(count_decodes) == [original, encoded]

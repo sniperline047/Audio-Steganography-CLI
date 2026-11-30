@@ -16,7 +16,7 @@ from audiosteg.core.message_codec import (
     extract_groups,
     message_to_bytes,
 )
-from audiosteg.core.wav_io import open_pcm_wav
+from audiosteg.core.wav_io import open_audio
 from audiosteg.errors import CapacityError
 
 SCAN_FRAMES = 4096
@@ -190,7 +190,7 @@ def walk_through(path: str, letter: str, algorithm: Algorithm) -> Walkthrough:
     """Hide one character in a part of a WAV file that can be heard. No file is changed."""
     data = message_to_bytes(letter)
     samples = count_groups(len(data), algorithm) * algorithm.samples_per_group
-    with open_pcm_wav(path) as audio:
+    with open_audio(path) as audio:
         sample_format = read_format(audio)
         channels = sample_format.channels
         frames = -(-samples // channels)

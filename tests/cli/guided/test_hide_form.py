@@ -24,7 +24,7 @@ from audiosteg.errors import MissingLibraryError
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 START = ("What would you like to do?", ENTER)
 SAMPLE, OWN_FILE = ("Which audio file?", ENTER), ("Which audio file?", DOWN + ENTER)
-INPUT = ("Path of the WAV file:", f"input.wav{ENTER}")
+INPUT = ("Path of the audio file:", f"input.wav{ENTER}")
 FIRST_ALGORITHM = ("Which algorithm?", ENTER)
 OUTPUT = "Output file [input.stego.wav]:"
 ENCRYPTION = "Encrypt the message?"
@@ -84,7 +84,7 @@ def test_back_from_every_question(guide: Any, make_wav: Callable[..., Path], tmp
         ("Which audio file?", DOWN * 3 + ENTER),
         START,
         OWN_FILE,
-        ("Path of the WAV file:", ESCAPE),
+        ("Path of the audio file:", ESCAPE),
         OWN_FILE,
         INPUT,
         ("Message to hide:", ESCAPE),
@@ -182,7 +182,7 @@ def test_another_input_file_replaces_the_sample(
         OWN_FILE,
         INPUT,
         ("Message to hide:", ESCAPE),
-        ("Path of the WAV file:", ESCAPE),
+        ("Path of the audio file:", ESCAPE),
         SAMPLE,
         message("hidden"),
         FIRST_ALGORITHM,
@@ -203,9 +203,9 @@ def test_a_wrong_answer_is_asked_again_and_is_not_a_failure(
     result = guide(
         START,
         OWN_FILE,
-        ("Path of the WAV file:", ENTER),
-        ("Path of the WAV file:", f"text.wav{ENTER}"),
-        ("Path of the WAV file:", f"miss\u202eing.wav{ENTER}"),
+        ("Path of the audio file:", ENTER),
+        ("Path of the audio file:", f"text.wav{ENTER}"),
+        ("Path of the audio file:", f"miss\u202eing.wav{ENTER}"),
         INPUT,
         message("hidden"),
         FIRST_ALGORITHM,
@@ -217,7 +217,7 @@ def test_a_wrong_answer_is_asked_again_and_is_not_a_failure(
     assert result.code == 0
     for reason in (
         "Error: The path is empty.",
-        "Error: The input is not a valid PCM WAV file",
+        "Error: The input is not a WAV, FLAC, AIFF, or MP3 file.",
         "Error: The file or folder does not exist: miss\\u202eing.wav",
         "Error: The input and output must be different files.",
         "Error: The output path is a folder, not a file: .",
@@ -322,7 +322,7 @@ def test_the_suggested_command_does_the_same(
     result = guide(
         START,
         OWN_FILE,
-        ("Path of the WAV file:", f"{typed}{ENTER}"),
+        ("Path of the audio file:", f"{typed}{ENTER}"),
         message("my message"),
         ("Which algorithm?", ENTER if key == "lsb" else DOWN + ENTER),
         *([PLAIN] if passphrase is None else [ENCRYPTED, *secret]),
@@ -451,7 +451,7 @@ def test_a_message_that_is_too_large_is_refused_at_once(
         (OUTPUT, ENTER),
     )
     assert result.code == 0
-    assert "it needs 388 bytes and the audio file can hold 386 bytes" in result.text
+    assert "it needs 388 bytes and the audio file can hold 386 bytes" in " ".join(result.text.split())
     assert "The message is too large for some algorithms. These can hold it: lsb_4." in result.text
     assert "lsb: Hides" not in result.text
     assert decode(str(tmp_path / "input.stego.wav"), LSB_4) == "é" * 193
@@ -478,7 +478,7 @@ def test_a_file_that_is_too_small_for_any_message_is_explained(
     make_wav(frames=bytes(20))
     result = guide(START, OWN_FILE, INPUT, message(""), ("Message to hide:", CTRL_C), leave=False)
     assert result.code == 130
-    assert "it needs 0 bytes and the audio file can hold 0 bytes" in result.text
+    assert "it needs 0 bytes and the audio file can hold 0 bytes" in " ".join(result.text.split())
     assert "Hide an empty message?" not in result.text
 
 
@@ -628,7 +628,7 @@ def test_an_echo_without_numpy_is_explained(
     encryption(False)
     make_wav(frames=noise_for("echo"))
     result = guide(START, OWN_FILE, INPUT, message("x"), ECHO_NUMBER, FIRST_ALGORITHM, (OUTPUT, ENTER))
-    assert 'To install it, run: pip install ".[signal]"' in result.text
+    assert 'To install it, run: pip install ".[signal]"' in " ".join(result.text.split())
     assert "echo: Echo (1 bit per 1,024 frames)" in result.text
     assert decode(str(tmp_path / "input.stego.wav")) == "x"
 
@@ -655,3 +655,71 @@ def test_the_passphrase_choice_says_what_it_does_for_spread_spectrum() -> None:
     for key in ("echo", "lsb", "lsb_keyed"):
         form.algorithm = key
         assert form.passphrase_hint() is None
+
+
+@pytest.mark.needs_formats
+def test_a_flac_file_gives_a_flac_copy(
+    guide: Any, encryption: Callable[[bool], None], make_sound: Callable[..., Path], tmp_path: Path
+) -> None:
+    encryption(False)
+    make_sound("song.flac", bytes(8000), sample_width=2)
+    result = guide(
+        START,
+        OWN_FILE,
+        ("Path of the audio file:", f"song.flac{ENTER}"),
+        message("Mischief managed"),
+        FIRST_ALGORITHM,
+        ("Output file [song.stego.flac]:", ENTER),
+    )
+    assert result.code == 0
+    assert (tmp_path / "song.stego.flac").read_bytes()[:4] == b"fLaC"
+    assert decode(str(tmp_path / "song.stego.flac")) == "Mischief managed"
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_flac_output_without_the_library_is_asked_again(
+    guide: Any, encryption: Callable[[bool], None], make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encryption(False)
+    make_wav()
+    result = guide(
+        START,
+        OWN_FILE,
+        INPUT,
+        message("hidden"),
+        FIRST_ALGORITHM,
+        (OUTPUT, f"out.flac{ENTER}"),
+        (OUTPUT, ENTER),
+    )
+    assert result.code == 0
+    assert "Error: FLAC files need an optional library (soundfile)." in result.text
+    assert sorted(os.listdir(tmp_path)) == ["input.stego.wav", "input.wav"]
+
+
+@pytest.mark.needs_formats
+def test_a_refused_output_shows_its_advice(
+    guide: Any, encryption: Callable[[bool], None], make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    encryption(False)
+    make_wav(sample_width=4, frames=bytes(4000))
+    result = guide(
+        START,
+        OWN_FILE,
+        INPUT,
+        message("hidden"),
+        FIRST_ALGORITHM,
+        (OUTPUT, f"o32.flac{ENTER}"),
+        (OUTPUT, f"o.mp3{ENTER}"),
+        (OUTPUT, ENTER),
+    )
+    assert result.code == 0
+    text = " ".join(result.text.split())
+    assert (
+        "FLAC files hold at most 24 bits per sample, and this audio has 32. "
+        "Choose an output name that ends in .wav or .aiff." in text
+    )
+    assert (
+        "can damage or wipe out the message. Choose an output name that ends in .wav, .flac, or .aiff."
+        in text
+    )
+    assert all(len(line) <= 80 for line in result.text.splitlines() if line.startswith(("Error", "Choose")))

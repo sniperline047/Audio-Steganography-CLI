@@ -1,7 +1,11 @@
 """Tests for audiosteg/core/stego_file.py."""
 
+import dataclasses
 import errno
+import hashlib
 import os
+import random
+import secrets
 import zlib
 from collections.abc import Callable
 from pathlib import Path
@@ -9,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.cli.commands.hide import SAMPLE_FILE
 from audiosteg.core import crypto
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import build_container
@@ -533,3 +539,55 @@ def test_a_message_in_memory_is_found_also_when_it_is_damaged() -> None:
     assert finds_message(AudioData(1, 1, 8000, frames(b"ASTG\x01\x00\x00\x00\x00\x02")), LSB)
     assert finds_message(AudioData(1, 1, 8000, frames(b"ASTG\x09\x00\x00\x00\x00\x02")), LSB)
     assert not finds_message(AudioData(1, 1, 8000, frames(b"NOPE\x01\x00\x00\x00\x00\x02")), LSB)
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("lsb", "59c11b75509dadcdc5a6b0cb00f93c5e79b4387ffa2835224640ed91ef459e24"),
+        ("lsb_2", "58c7163d64840d2fb00d18cfd8580878df3e603f3a529475ed58739492f31d24"),
+        ("lsb_4", "abadeeef6355fbdd9f6d386d13c69ba99e61eeb8a53fc450310c958cfe78755a"),
+    ],
+)
+def test_wav_copies_are_the_same_bytes_as_before_other_formats(
+    tmp_path: Path, key: str, expected: str
+) -> None:
+    output = tmp_path / "output.wav"
+    encode(SAMPLE_FILE, str(output), "Mischief managed", ALGORITHMS[key])
+    assert hashlib.sha256(output.read_bytes()).hexdigest() == expected
+
+
+@pytest.mark.usefixtures("no_soundfile")
+@pytest.mark.parametrize(("name", "kind"), [("out.flac", "FLAC"), ("out.aiff", "AIFF")])
+def test_flac_or_aiff_output_needs_the_library(tmp_path: Path, name: str, kind: str) -> None:
+    with pytest.raises(MissingLibraryError, match=f"^{kind} files need an optional library"):
+        encode(SAMPLE_FILE, str(tmp_path / name), "hidden", LOWEST_BIT)
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("lsb_matching", "224cb380ce080ef484914d09e44eb28a5a7fd0c05aca389fc42973b2fb86bdc2"),
+        ("lsb_parity", "cb125bdd682de54fb75864d3a9405224c95dffe90bf6c90c53543db057e78659"),
+        pytest.param(
+            "lsb_keyed",
+            "85b23062d005fe3e9eb3cbf39f59e1e554698a80145d80d670d3e9c0feab3558",
+            marks=pytest.mark.needs_crypto,
+        ),
+    ],
+)
+def test_random_wav_copies_are_the_same_bytes_as_before_other_formats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, expected: str
+) -> None:
+    seeded = random.Random(11)
+    monkeypatch.setattr(
+        secrets, "token_bytes", lambda size=32: bytes(seeded.getrandbits(8) for _ in range(size))
+    )
+    algorithm = ALGORITHMS[key]
+    if hasattr(algorithm, "choose"):
+        algorithm = dataclasses.replace(algorithm, choose=seeded.randrange)
+    output = tmp_path / "output.wav"
+    passphrase = "hunter2 secret" if algorithm.keyed else None
+    encode(SAMPLE_FILE, str(output), "Mischief managed", algorithm, passphrase=passphrase)
+    assert hashlib.sha256(output.read_bytes()).hexdigest() == expected

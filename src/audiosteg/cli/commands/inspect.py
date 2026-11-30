@@ -6,7 +6,7 @@ from audiosteg.cli.commands.hide import find_input
 from audiosteg.cli.options import file_path
 from audiosteg.cli.views import View
 
-HELP = "describe a WAV file and look for a hidden message"
+HELP = "describe an audio file and look for a hidden message"
 EXAMPLES = """examples:
   audiosteg inspect sample
   audiosteg inspect song.stego.wav
@@ -35,5 +35,5 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "file",
         type=file_path,
         metavar="FILE",
-        help="the WAV file, or the word sample or sample_long (./sample means a file)",
+        help="the WAV, FLAC, AIFF, or MP3 file, or the word sample or sample_long (./sample means a file)",
     )

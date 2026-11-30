@@ -51,6 +51,18 @@ def look_alikes(inspection: Inspection) -> list[str]:
     ]
 
 
+def describe_format(inspection: Inspection) -> str:
+    """Describe the format of a file in a few words, such as 16-bit FLAC."""
+    bits = 8 * inspection.format.sample_width
+    if inspection.file_format == "WAV":
+        description = f"{bits}-bit PCM WAV"
+    elif inspection.file_format == "MP3":
+        description = f"MP3, decoded to {bits}-bit PCM"
+    else:
+        description = f"{bits}-bit {inspection.file_format}"
+    return description if inspection.name_problem is None else f"{description} ({inspection.name_problem})"
+
+
 def show_inspection(view: View, path: str, inspection: Inspection) -> None:
     """Show what is known about a file."""
     sample_format = inspection.format
@@ -61,6 +73,8 @@ def show_inspection(view: View, path: str, inspection: Inspection) -> None:
             True,
             {
                 "file": clean_for_json(path),
+                "format": inspection.file_format,
+                "name_problem": inspection.name_problem,
                 "bits": 8 * sample_format.sample_width,
                 "channels": sample_format.channels,
                 "sample_rate": sample_format.frame_rate,
@@ -76,7 +90,7 @@ def show_inspection(view: View, path: str, inspection: Inspection) -> None:
     length = count_word(inspection.frames, "frame") if inspection.frames else "no samples"
     rows: Rows = [
         ("File", display_path(path)),
-        ("Format", f"{8 * sample_format.sample_width}-bit PCM WAV"),
+        ("Format", describe_format(inspection)),
         ("Channels", CHANNEL_NAMES.get(sample_format.channels, str(sample_format.channels))),
         ("Sample rate", f"{sample_format.frame_rate:,} Hz"),
         ("Duration", f"{format_time(inspection.frames, sample_format.frame_rate)} ({length})"),

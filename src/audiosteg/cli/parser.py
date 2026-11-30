@@ -62,7 +62,7 @@ def build_parser() -> tuple[Parser, dict[str, Parser]]:
     """Build the parser of the program and the parsers of its commands."""
     parser = Parser(
         prog="audiosteg",
-        description="Hide text messages in WAV files and read them back.\n"
+        description="Hide text messages in audio files and read them back.\n"
         "Without a command, a guided mode starts.",
         epilog=EXAMPLES,
     )

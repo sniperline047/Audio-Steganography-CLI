@@ -45,7 +45,7 @@ LSB_PARITY = LsbParity(
     ),
     weaknesses=(
         "It holds an eighth of what LSB holds.",
-        "Editing, compressing, or converting the audio destroys the message.",
+        "Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.",
         "Anyone who knows the groups can find the message.",
     ),
     how="Parity says whether the number of ones among the lowest bits of a group is even (0) or odd (1).",

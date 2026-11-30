@@ -54,7 +54,7 @@ LSB_MATCHING = LsbMatching(
     ),
     weaknesses=(
         "The file does not show that it was used: inspect and reveal call it lsb.",
-        "Editing, compressing, or converting the audio destroys the message.",
+        "Editing the audio, or saving it as MP3 or in another lossy format, destroys the message.",
         "Anyone who looks at the lowest bits can find the message.",
     ),
     how="If the lowest bit is wrong, the whole sample moves by +1 or -1 at random, so more bits can change.",

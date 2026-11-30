@@ -794,3 +794,116 @@ def test_the_word_for_the_longer_sample(run: Any, make_wav: Callable[..., Path],
     assert (tmp_path / "b.wav").stat().st_size < 10_000
     refused = run("hide", "sample", "-m", "x", "-o", hide.SAMPLE_FILES["sample_long"], "--force")
     assert (refused.code, "which cannot be replaced" in refused.errors) == (1, True)
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("name", "output", "magic"),
+    [
+        ("song.flac", "song.stego.flac", b"fLaC"),
+        ("song.aif", "song.stego.aif", b"FORM"),
+        ("song.mp3", "song.stego.wav", b"RIFF"),
+    ],
+)
+def test_the_default_output_keeps_a_lossless_format(
+    run: Any, make_sound: Callable[..., Path], tmp_path: Path, name: str, output: str, magic: bytes
+) -> None:
+    make_sound(name, random.Random(4).randbytes(16000), sample_width=2, frame_rate=22050)
+    assert default_output(str(tmp_path / name)) == output
+    result = run("hide", name, "-m", "Mischief managed")
+    assert result.code == 0, result.errors
+    assert (tmp_path / output).read_bytes()[:4] == magic
+    assert run("reveal", output).output == "Mischief managed"
+
+
+@pytest.mark.parametrize("name", ["secret.mp3", "secret.ogg"])
+def test_a_lossy_output_is_refused_before_the_message_is_read(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path, name: str
+) -> None:
+    make_wav()
+    result = run("hide", "input.wav", "-o", name, stdin=b"never read")
+    assert (result.code, result.output) == (1, "")
+    assert "cannot be saved as" in result.errors
+    assert "tiny details that ears do not notice" in result.errors
+    assert "Choose an output name that ends in .wav" in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.needs_formats
+def test_32_bits_are_refused_for_flac_before_the_message_is_read(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_wav(sample_width=4, frames=bytes(4000))
+    result = run("hide", "input.wav", "-o", "out.flac", stdin=b"never read")
+    assert result.code == 1
+    assert "FLAC files hold at most 24 bits per sample, and this audio has 32." in result.errors
+    assert "Choose an output name that ends in .wav or .aiff." in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_a_flac_input_without_the_library_is_explained(run: Any, tmp_path: Path) -> None:
+    (tmp_path / "song.flac").write_bytes(b"fLaC" + bytes(40))
+    result = run("hide", "song.flac", "-m", "x")
+    assert result.code == 1
+    assert (
+        'FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"'
+        in (result.errors)
+    )
+    assert "Without it, WAV files can still be used." in result.errors
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("channels", "name"), [(9, "out.flac"), (40_000, "out.aiff")])
+def test_channels_a_format_cannot_hold_are_refused_before_the_message_is_read(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path, channels: int, name: str
+) -> None:
+    make_wav(channels=channels, frames=bytes(channels * 10))
+    result = run("hide", "input.wav", "-o", name, stdin=b"never read")
+    assert result.code == 1
+    assert "channels, and this audio has" in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+@pytest.mark.parametrize(("name", "kind"), [("out.flac", "FLAC"), ("out.aiff", "AIFF"), ("out.aif", "AIFF")])
+def test_flac_or_aiff_output_needs_the_library_before_the_message_is_read(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path, name: str, kind: str
+) -> None:
+    make_wav()
+    result = run("hide", "input.wav", "-o", name, stdin=b"never read")
+    assert result.code == 1
+    assert (
+        f'{kind} files need an optional library (soundfile). To install it, run: pip install ".[formats]"'
+        in (result.errors)
+    )
+    assert "Without it, WAV files can still be used." in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_without_the_library_a_wav_output_still_works(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_wav()
+    assert run("hide", "input.wav", "-m", "hidden", "-o", "out.wav").code == 0
+    assert decode(str(tmp_path / "out.wav")) == "hidden"
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_without_the_library_mp3_output_advises_wav(run: Any, make_wav: Callable[..., Path]) -> None:
+    make_wav()
+    errors = run("hide", "input.wav", "-o", "x.mp3", stdin=b"never read").errors
+    assert "Choose an output name that ends in .wav. FLAC and AIFF need an optional library" in errors
+    assert ".flac, or .aiff" not in errors
+
+
+@pytest.mark.parametrize(("name", "problem"), [(".flac", "only an ending"), ("i.flac ", "ends with a space")])
+def test_odd_output_names_are_refused(
+    run: Any, make_wav: Callable[..., Path], tmp_path: Path, name: str, problem: str
+) -> None:
+    make_wav()
+    result = run("hide", "input.wav", "-o", name, stdin=b"never read")
+    assert result.code == 1
+    assert problem in result.errors
+    assert sorted(os.listdir(tmp_path)) == ["input.wav"]

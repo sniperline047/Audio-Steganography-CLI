@@ -1,4 +1,4 @@
-"""Hide text messages in WAV files and read them back."""
+"""Hide text messages in audio files and read them back."""
 
 from audiosteg.algorithms.detection import decode, encode
 from audiosteg.core.algorithm import Algorithm

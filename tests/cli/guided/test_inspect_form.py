@@ -11,7 +11,7 @@ import pytest
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 INSPECT = ("What would you like to do?", DOWN * 3 + ENTER)
-FILE = "WAV file (sample and sample_long mean the included tunes) [sample]:"
+FILE = "Audio file (sample and sample_long mean the included tunes) [sample]:"
 SAME = "The same as a command: "
 
 

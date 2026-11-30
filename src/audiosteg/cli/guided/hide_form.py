@@ -16,7 +16,7 @@ from audiosteg.cli.commands.hide import (
     largest_message,
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
-from audiosteg.cli.guided.labels import algorithm_choice
+from audiosteg.cli.guided.labels import algorithm_choice, own_file_hint
 from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
 from audiosteg.cli.passphrase import ask_new_passphrase
 from audiosteg.cli.views import display_path
@@ -54,7 +54,7 @@ class HideForm:
             "Which audio file?",
             [
                 Choice("The included sample (good for a first try)", value=SAMPLE_WORD),
-                Choice("A WAV file of mine", value=""),
+                Choice("An audio file of mine", value="", description=own_file_hint()),
                 Choice("The longer included tune (for echo, spread_spectrum, phase)", value=LONG_SAMPLE_WORD),
             ],
         )
@@ -67,7 +67,7 @@ class HideForm:
         """Ask for the input file if no included sample is used."""
         if self.input_word in SAMPLE_FILES:
             return False
-        path = self.prompter.file("Path of the WAV file")
+        path = self.prompter.file("Path of the audio file")
         self.size = measure_input(path)
         self.input_file = path
         self.input_word = path_word(path)

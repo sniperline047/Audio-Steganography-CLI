@@ -98,7 +98,7 @@ def explain(
 
     :param key: The name of the algorithm, or None to list them
     :param letter: The character to hide
-    :param word: The path of a WAV file, the word of an included sample, or None for a suitable sample
+    :param word: The path of an audio file, the word of an included sample, or None for a suitable sample
     :param pause: Function that is called between the steps
     """
     from audiosteg.cli.explain_view import show_list
@@ -136,6 +136,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--file",
         type=file_path,
         metavar="FILE",
-        help="take the samples from this WAV file (default: an included tune)",
+        help="take the samples from this audio file (default: an included tune)",
     )
     parser.add_argument("--step", action="store_true", help="wait for Enter after each step")

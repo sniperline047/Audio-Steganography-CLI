@@ -31,7 +31,7 @@ I solemnly swear that I am up to no good.
 
 With it you can:
 
-- 🤫 **Hide** a message in a WAV file, and **reveal** it again
+- 🤫 **Hide** a message in a WAV, FLAC, or AIFF file, and **reveal** it again
 - 🔐 **Lock** it with a passphrase
 - 🔍 **Inspect** a file for hidden messages
 - 🎧 **Compare** the original with the copy, by numbers or by ear
@@ -77,6 +77,7 @@ On Windows, use `py -m venv .venv` and `.venv\Scripts\activate` for the first tw
 <summary><b>Good to know</b></summary>
 
 - `".[crypto,signal]"` adds the `echo`, `spread_spectrum`, and `phase` algorithms too, through [NumPy](https://numpy.org/). Everything else works without it.
+- `".[crypto,formats]"` adds FLAC, AIFF, and MP3 files, through [soundfile](https://python-soundfile.readthedocs.io/). WAV files work without it. Want everything? `".[crypto,signal,formats]"`.
 - `[crypto]` adds encryption through the [cryptography](https://cryptography.io/) library. If it won't install, for example on a Mac with an Intel processor, use `.` instead of `".[crypto]"`. Everything except passphrases still works.
 - To try it without installing, from the project folder: `uv run --extra crypto audiosteg`.
 - With pip, `python -m audiosteg` does the same as `audiosteg`.
@@ -234,8 +235,40 @@ audiosteg hide sample_long -a phase -m "Messrs Moony, Wormtail, Padfoot, and Pro
 
 `reveal` finds both on its own. Add `-p` to `spread_spectrum`, and even the pattern comes from your passphrase, so `inspect` can't find the map. Honest again: nobody has listened closely. By the numbers, the whisper is much quieter than the echo, but it is still a soft hiss, and `phase` changes about as much as the echo does.
 
+### 8. Fold the map smaller with FLAC
+
+WAV files are big. FLAC squeezes the same sound into a smaller file, like folding the map, and unfolds it to exactly the same numbers. Every sample comes back, so the message does too. It needs the `[formats]` extra:
+
+```bash
+audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.flac
+audiosteg reveal map.flac
+```
+
+```
+Message hidden
+Output: map.flac
+Algorithm: lsb
+Encrypted: no, anyone can read the message
+I solemnly swear that I am up to no good.
+```
+
+The included tune is 378 KB as a WAV file and `map.flac` is 114 KB, with the same samples. AIFF, Apple's cousin of WAV, keeps every sample too: use `-o map.aiff`. Give `hide` a FLAC or AIFF file and the copy stays FLAC or AIFF.
+
+**Why not MP3?** MP3 makes files small in another way: it throws away tiny details that ears don't notice. The `lsb` family hides the message in exactly those details, so an MP3 copy is a map with the ink scrubbed off. `echo`, `spread_spectrum`, and `phase` write in the sound itself, so their map may survive some MP3 conversions, like ink that soaked into the parchment, but nobody promises it. `audiosteg` can't write MP3 anyway, so it refuses:
+
+```bash
+audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.mp3
+```
+
+```
+Error: A hidden message cannot be saved as MP3. MP3 is lossy: it makes files small by throwing away tiny details that ears do not notice, and that can damage or wipe out the message.
+Choose an output name that ends in .wav, .flac, or .aiff. They keep every sample, and the message, exactly.
+```
+
+An MP3 file can still be the tune you start from: `audiosteg hide song.mp3 -m "Hi"` reads it and saves the copy as `song.stego.wav`.
+
 > [!TIP]
-> Share the file as a WAV. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes the map clean.
+> Share the file as WAV, FLAC, or AIFF: they keep every sample, and the map, exactly. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes an `lsb` map clean, and may smudge the others. Tags such as the title or artist are not copied to the new file.
 
 ## Arguments
 
@@ -245,7 +278,7 @@ These are the ones you'll use most. Add `--help` to any command to see them all,
 | --- | --- | --- |
 | `hide`, `verify` | `-m "TEXT"` | The message, or the one you expect |
 | `hide`, `verify` | `--message_file FILE` | Take the message from a text file |
-| `hide` | `-o FILE` | The name of the new file |
+| `hide` | `-o FILE` | The name of the new file. Ending it in `.flac` or `.aiff` chooses that format. |
 | `hide` | `--force` | Replace a file that already exists |
 | `hide`, `reveal`, `verify` | `-a lsb` | Choose the algorithm, by a name from the table below. `reveal` and `verify` usually find it themselves. |
 | `hide`, `reveal`, `verify` | `-p` | Ask for a passphrase |

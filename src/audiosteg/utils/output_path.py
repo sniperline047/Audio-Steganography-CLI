@@ -32,9 +32,11 @@ def normalize_output_path(path: str) -> str:
     """
     if "\0" in path:
         raise UnsafeOutputError("The output path contains a null character.")
+    folder, name = os.path.split(path)
+    if name != name.rstrip():
+        raise UnsafeOutputError(f"The output name ends with a space, which is easy to miss: {name!r}.")
     if os.name == "nt":
         check_windows_path(path)
-    folder, name = os.path.split(path)
     if name in ("", ".", ".."):
         raise UnsafeOutputError(f"The output path is a folder, not a file: {path}")
     return os.path.join(os.path.realpath(folder), name)

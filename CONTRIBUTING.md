@@ -15,7 +15,7 @@ Thanks for helping! Start with the [README](README.md) to see what the project d
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements_dev.txt -e ".[crypto,signal]"
+pip install -r requirements_dev.txt -e ".[crypto,signal,formats]"
 ruff check .
 ruff format --check .
 mypy
@@ -26,9 +26,21 @@ python -m build
 
 On Windows, activate the environment with `.venv\Scripts\activate`.
 
-Mark a test that needs the `crypto` extra with `@pytest.mark.needs_crypto`, and one that needs the `signal` extra (NumPy) with `@pytest.mark.needs_signal`. It is skipped when the library is missing, unless the environment variable `AUDIOSTEG_REQUIRE_CRYPTO` or `AUDIOSTEG_REQUIRE_SIGNAL` is set. The automated checks run the tests with both extras and without any, and set these variables when the extras are installed. Each extra alone is tried with the built package. They run on Linux and Windows for every pull request, and on macOS once a week or when started by hand.
+Mark a test that needs the `crypto` extra with `@pytest.mark.needs_crypto`, one that needs the `signal` extra (NumPy) with `@pytest.mark.needs_signal`, and one that needs the `formats` extra (soundfile) with `@pytest.mark.needs_formats`. It is skipped when the library is missing, unless the environment variable `AUDIOSTEG_REQUIRE_CRYPTO`, `AUDIOSTEG_REQUIRE_SIGNAL`, or `AUDIOSTEG_REQUIRE_FORMATS` is set. The `make_sound` fixture makes FLAC, AIFF, and MP3 files for a test with soundfile itself, so no audio files are kept in the repository. The automated checks run the tests with all extras and without any, and set these variables when the extras are installed. Each extra alone is tried with the built package. They run on Linux and Windows for every pull request, and on macOS once a week or when started by hand.
 
 Test coverage must stay at 90% or more. A code file has at most one test file, in the same folder under `tests/` as under `src/audiosteg/`. Some tests compare the examples in `docs/` with the real output.
+
+### Audio formats
+
+`core/wav_io.py` opens every file as a WAV file: `open_audio` reads a WAV file directly and decodes any other format into a WAV file in memory first, so the algorithms never see the difference. Only `core/other_formats.py` imports soundfile, inside a function, so that WAV files work without the `formats` extra.
+
+A file is decoded into one buffer of its final size (MP3 files grow theirs, as their length is often only estimated), and the WAV header in front of it is never copied together with it, so decoding needs little more memory than the decoded sound. `DECODED` in `core/wav_io.py` keeps the last two decoded files, so that `inspect`, `reveal`, and `compare` decode each file once although every algorithm opens it again. `read_audio` takes the sound out of it, because `hide` changes the frames. A test fixture empties it between tests.
+
+AIFF is read with soundfile but written by `core/aiff.py` with the standard library. libsndfile 1.2.2, which soundfile includes, writes a wrong AIFF file for 8-bit sound with an odd number of samples: it counts the padding byte at the end as one more frame, so the file reads back one sample longer. Our own writer leaves that byte out of the count, and a test reads every width and channel count back through soundfile. libsndfile also quietly changes AIFF sample rates that are not usable numbers: infinity becomes 67,108,864 Hz, 2³⁰ Hz or more becomes 800,000,000 Hz, and anything below 1 becomes 1 Hz. `check_aiff_header` reads the COMM chunk first and refuses such files, and we never write a rate of 2³⁰ Hz or more.
+
+libmpg123, inside libsndfile, prints lines of its own to stderr for some damaged MP3 files. `quiet_errors` in `core/other_formats.py` points file descriptor 2 at the null device while an MP3 file is opened and decoded, and then restores it, so only our explanation is shown. libsndfile must be 1.2.2 or newer, which every soundfile wheel includes; an older libsndfile of the system is refused.
+
+MP3 is decoded once, from the start, without seeking. A seek to the start changes what libsndfile decodes, and decoders on different processors may differ by 1 in a few samples, so a test only compares an MP3 file with soundfile's decoding on the same computer, never with a stored hash.
 
 ## Project layout
 
@@ -82,11 +94,14 @@ Audio-Steganography-CLI/
 │   │   ├── views.py        Text and JSON output
 │   │   └── waveform_view.py Drawing a waveform
 │   ├── core/
+│   │   ├── aiff.py         AIFF writing
 │   │   ├── algorithm.py    The Algorithm type
+│   │   ├── audio_format.py Telling audio formats apart
 │   │   ├── crypto.py       Optional encryption
 │   │   ├── header.py       The container around a message
 │   │   ├── keyed.py        Containers scattered by a key
 │   │   ├── message_codec.py Message and bit conversion
+│   │   ├── other_formats.py FLAC, AIFF, and MP3 with soundfile
 │   │   ├── protection.py   Error correction around a container
 │   │   ├── reed_solomon.py Correcting wrong bytes
 │   │   ├── scatter.py      A random order of numbers
@@ -95,7 +110,7 @@ Audio-Steganography-CLI/
 │   │   ├── signal_keyed.py Blocks whose patterns a passphrase decides
 │   │   ├── signal_samples.py Samples as numbers with NumPy
 │   │   ├── stego_file.py   Hiding and reading with one algorithm
-│   │   └── wav_io.py       WAV reading and writing
+│   │   └── wav_io.py       Audio reading and writing, as WAV
 │   ├── data/
 │   │   ├── sample.wav
 │   │   └── sample_long.wav

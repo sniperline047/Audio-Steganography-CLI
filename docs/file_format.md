@@ -22,6 +22,12 @@
 
 `LSB_KEYED`, `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` are described [below](#lsb_keyed). Everything on this page about samples and their lowest bytes is about the others; `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` change whole blocks of sound.
 
+## Other audio formats
+
+Every algorithm works on samples as a PCM WAV file stores them: 8-bit samples unsigned, wider samples signed with the lowest byte first. A FLAC, AIFF, or MP3 file is decoded into exactly that form in memory first, so the algorithms and the container never see a difference. "The lowest byte" on this page always means the lowest byte in that form.
+
+Writing goes the other way. A FLAC file stores the same numbers losslessly, and an AIFF file stores them signed with the highest byte first (an 8-bit sample `s` of a WAV file becomes `s - 128`). Both conversions are exact, so reading the file again gives the same bytes and the same message. MP3 keeps only an approximation of the numbers. That wipes out the lowest bits, and so every message of the `lsb` family; `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` change the sound itself and may survive some conversions, but nothing is promised. A message is never saved as MP3. See [Audio files](commands.md#audio-files) for what each format supports.
+
 ## Capacity
 
 For an audio file with `n` samples (counting every channel), the largest message is:
@@ -373,6 +379,6 @@ These numbers were measured as for `SPREAD_SPECTRUM`, for the margins 5° / 30°
 - A short or common passphrase can be guessed. Use a long one that you use nowhere else.
 - A lost passphrase cannot be recovered.
 - Two messages that only a passphrase finds can live side by side in one file, each with its own passphrase: hide with `SPREAD_SPECTRUM` first and then with `LSB_KEYED`, which changes only lowest bits. Neither is detected without its passphrase.
-- Editing, compressing, or converting the audio destroys the message.
+- Editing the audio, or saving it in a lossy format such as MP3, destroys a message of the `lsb` family. Messages of `ECHO`, `SPREAD_SPECTRUM`, and `PHASE` may survive some of it, but nothing is promised. Saving as WAV, FLAC, or AIFF keeps every message exactly.
 
 This is a learning project and has not been audited.

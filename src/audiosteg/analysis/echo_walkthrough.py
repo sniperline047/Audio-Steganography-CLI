@@ -10,7 +10,7 @@ from audiosteg.analysis.walkthrough import find_sound
 from audiosteg.core.message_codec import bits_to_bytes, bytes_to_bits, bytes_to_message, message_to_bytes
 from audiosteg.core.signal_algorithm import SignalAlgorithm, load_numpy
 from audiosteg.core.signal_file import Sound, embed_bits, sound_in_memory
-from audiosteg.core.wav_io import AudioData, check_input_size, open_pcm_wav
+from audiosteg.core.wav_io import AudioData, check_input_size, open_audio
 from audiosteg.errors import CapacityError, DamagedMessageError
 
 PICTURE_DELAYS = range(15, 61)
@@ -100,7 +100,7 @@ def find_cepstra(sound: Sound, algorithm: EchoHiding, blocks: int) -> list[list[
 def read_excerpt(path: str, algorithm: SignalAlgorithm, bits: int) -> tuple[AudioData, int, bool]:
     """Return a part of a file that can be heard, its first frame, and whether the whole file is silent."""
     check_input_size(path)
-    with open_pcm_wav(path) as audio:
+    with open_audio(path) as audio:
         sample_format = read_format(audio)
         frames, needed = audio.getnframes(), bits * algorithm.block_frames
         if frames < needed:

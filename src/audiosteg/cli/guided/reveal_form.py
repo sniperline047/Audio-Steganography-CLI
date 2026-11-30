@@ -13,7 +13,7 @@ from audiosteg.cli.commands.reveal import (
 )
 from audiosteg.cli.guided.equivalent import command_line, path_word
 from audiosteg.cli.guided.labels import algorithm_choice
-from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note
+from audiosteg.cli.guided.prompter import GoBack, Prompter, Step, note, show_problem
 from audiosteg.cli.results import RevealResult
 from audiosteg.core import crypto
 from audiosteg.core.signal_algorithm import SignalAlgorithm
@@ -40,7 +40,7 @@ class RevealForm:
 
     def ask_file(self) -> bool:
         """Ask for the file and look for a message."""
-        path = self.prompter.file("WAV file with the hidden message", self.default_file)
+        path = self.prompter.file("Audio file with the hidden message", self.default_file)
         self.file, self.result = path, None
         try:
             self.hidden = find_message(path)
@@ -83,7 +83,7 @@ class RevealForm:
                 self.result = read_message(self.hidden, passphrase)
                 return True
             except NoMessageError as error:
-                self.prompter.view.show_error(error, None, 1)
+                show_problem(self.prompter.view, error)
                 for sentence in not_checked(undetectable_here()):
                     note(self.prompter.view, sentence)
                 self.prompter.choose("What next?", [Choice(TRY_ANOTHER)])
@@ -92,7 +92,7 @@ class RevealForm:
                     ALGORITHMS[self.hidden.algorithm], SignalAlgorithm
                 ):
                     raise
-                self.prompter.view.show_error(error, None, 1)
+                show_problem(self.prompter.view, error)
                 self.ask_other_message()
 
     def ask_other_message(self) -> None:
