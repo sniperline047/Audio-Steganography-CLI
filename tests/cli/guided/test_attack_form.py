@@ -108,17 +108,16 @@ def test_bits_take_a_bare_number(guide: Any, song: Path) -> None:
 
 
 @pytest.mark.needs_signal
-def test_the_table_with_its_own_message(guide: Any, tmp_path: Path) -> None:
+def test_the_table_of_a_chosen_sound(guide: Any, tmp_path: Path) -> None:
     result = guide(
         ATTACK,
         (MODE, DOWN + ENTER),
         (f"Sound to hide the messages in {TUNES} [sample_long]:", f"sample{ENTER}"),
-        ("Message to hide [I solemnly swear that I am up to no good.]:", f"map{ENTER}"),
         NO_COLOR="1",
     )
     assert result.code == 0
-    assert "What survives each attack: sample.wav, a 3-byte message, seed 7." in result.text
-    assert commands(result.text) == ["audiosteg attack sample --table -m map"]
+    assert "What survives each attack: sample.wav, a 41-byte message, seed 7." in result.text
+    assert commands(result.text) == ["audiosteg attack sample --table"]
     assert os.listdir(tmp_path) == []
 
 
@@ -133,9 +132,7 @@ def test_the_table_with_the_oath(guide: Any, monkeypatch: pytest.MonkeyPatch) ->
         return SurvivalTable("cover.wav", 41, 7, (), (), ())
 
     monkeypatch.setattr("audiosteg.cli.guided.menu.attack_table", fake_table)
-    result = guide(
-        ATTACK, (MODE, DOWN + ENTER), (f"Sound to hide the messages in {TUNES}", ENTER), ("Message", ENTER)
-    )
+    result = guide(ATTACK, (MODE, DOWN + ENTER), (f"Sound to hide the messages in {TUNES}", ENTER))
     assert (asked[0].input, asked[0].message, asked[0].table, asked[0].spells) == (
         "sample_long",
         None,

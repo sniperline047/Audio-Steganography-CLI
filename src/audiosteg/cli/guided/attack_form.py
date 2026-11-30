@@ -5,7 +5,7 @@ import argparse
 from questionary import Choice
 
 from audiosteg.analysis.attacks import ATTACKS, DEFAULT_SEED, Spell, parse_spell
-from audiosteg.cli.commands.attack import OATH, default_output
+from audiosteg.cli.commands.attack import default_output
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, check_output, find_input
 from audiosteg.cli.guided.equivalent import command_line, option_safe, path_word
 from audiosteg.cli.guided.inspect_form import SAMPLE_HELP
@@ -36,7 +36,6 @@ class AttackForm:
         self.overwrite = False
         self.attack = ""
         self.spell: Spell | None = None
-        self.message = OATH
 
     def ask_mode(self) -> bool:
         """Ask what to do."""
@@ -82,13 +81,6 @@ class AttackForm:
         self.spell = parse_spell(f"{attack.name}:{written}" if value else attack.name)
         return True
 
-    def ask_message(self) -> bool:
-        """Ask for the message of the table."""
-        if self.mode != TABLE:
-            return False
-        self.message = self.prompter.text("Message to hide", OATH)
-        return True
-
     def ask_output(self) -> bool:
         """Ask for the damaged copy."""
         if self.mode == TABLE:
@@ -115,7 +107,6 @@ class AttackForm:
             self.ask_file,
             self.ask_attack,
             self.ask_value,
-            self.ask_message,
             self.ask_output,
             self.ask_overwrite,
         ]
@@ -126,7 +117,7 @@ class AttackForm:
             input=self.input_word,
             spells=[] if self.spell is None or self.mode == TABLE else [self.spell],
             table=self.mode == TABLE,
-            message=self.message if self.mode == TABLE and self.message != OATH else None,
+            message=None,
             message_file=None,
             algorithm=None,
             passphrase=False,
@@ -139,8 +130,7 @@ class AttackForm:
     def command(self) -> str | None:
         """Return the same command."""
         if self.mode == TABLE:
-            message = ["-m", self.message] if self.message != OATH else []
-            return command_line("audiosteg", "attack", self.input_word, "--table", *message)
+            return command_line("audiosteg", "attack", self.input_word, "--table")
         assert self.spell is not None
         words = ["audiosteg", "attack", self.input_word, "--with", self.spell.label]
         words += ["-o", path_word(self.output_word)]
