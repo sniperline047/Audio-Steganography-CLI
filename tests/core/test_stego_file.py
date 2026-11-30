@@ -637,10 +637,21 @@ def test_the_usual_bitrate_is_used_through_encode(tmp_path: Path) -> None:
 
 
 @pytest.mark.needs_formats
-@pytest.mark.parametrize("key", ["lsb", "lsb_2", "lsb_4", "lsb_matching", "lsb_parity", "lsb_keyed"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "lsb",
+        "lsb_2",
+        "lsb_4",
+        "lsb_matching",
+        "lsb_parity",
+        pytest.param("lsb_keyed", marks=pytest.mark.needs_crypto),
+    ],
+)
 def test_lsb_messages_are_never_saved_as_mp3(tmp_path: Path, key: str) -> None:
+    passphrase = "sesame" if ALGORITHMS[key].keyed else None
     with pytest.raises(UnsupportedFormatError, match="lsb algorithm cannot be saved as MP3"):
-        encode(SAMPLE_FILE, str(tmp_path / "map.mp3"), "map", ALGORITHMS[key], passphrase="sesame")
+        encode(SAMPLE_FILE, str(tmp_path / "map.mp3"), "map", ALGORITHMS[key], passphrase=passphrase)
     assert os.listdir(tmp_path) == []
 
 
@@ -802,6 +813,7 @@ def test_an_mp3_that_reads_wrong_or_damaged_is_not_exact() -> None:
     assert read_back_mp3(plain, b"map", ALGORITHMS["phase"], None) is None  # type: ignore[arg-type]
 
 
+@pytest.mark.needs_signal
 def test_the_snr_of_a_change() -> None:
     from audiosteg.core.stego_file import change_snr
     from audiosteg.core.wav_io import AudioData
@@ -858,3 +870,20 @@ def test_wav_copies_of_the_algorithms_for_blocks_are_the_same_bytes_as_before_mp
     output = tmp_path / "output.wav"
     encode(LONG_FILE, str(output), "Mischief managed", ALGORITHMS[key])
     assert hashlib.sha256(output.read_bytes()).hexdigest() == expected
+
+
+@pytest.mark.needs_formats
+@pytest.mark.needs_crypto
+@pytest.mark.usefixtures("fast_scrypt")
+def test_an_mp3_with_an_encrypted_message_needs_the_right_passphrase() -> None:
+    from audiosteg.core import mp3_file
+    from audiosteg.core.signal_file import embed_container
+    from audiosteg.core.stego_file import read_back_mp3
+    from audiosteg.core.wav_io import read_audio
+
+    audio = read_audio(LONG_FILE)
+    right, wrong = crypto.passphrase_to_bytes("sesame"), crypto.passphrase_to_bytes("open")
+    embed_container(audio, build_container(b"map", right), ALGORITHMS["phase"])  # type: ignore[arg-type]
+    decoded = mp3_file.decode(mp3_file.encode(audio, 192))
+    assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], right) is not None  # type: ignore[arg-type]
+    assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], wrong) is None  # type: ignore[arg-type]

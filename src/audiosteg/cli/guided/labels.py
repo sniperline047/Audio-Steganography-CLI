@@ -34,7 +34,7 @@ def missing_library(key: str, encrypts: bool) -> str:
 def own_file_hint() -> str:
     """Say which audio files can be used here."""
     if has_soundfile():
-        return "A WAV, FLAC, AIFF, or MP3 file. An MP3 file gives a WAV copy."
+        return "A WAV, FLAC, AIFF, or MP3 file."
     return "Needs [formats] for FLAC, AIFF, and MP3. WAV works without it."
 
 

@@ -154,6 +154,7 @@ SPREAD_SPECTRUM = SpreadSpectrum(
         "The change is much quieter than an echo, and silence can carry it too.",
         "With a passphrase, the pattern comes from it, so the tool cannot find the message without it.",
         "Error correction repairs some bits that are read wrong.",
+        "It can be saved as MP3 at 96 kbps or more, after hide reads it back.",
     ),
     weaknesses=(
         "It holds very little: a minute of CD audio holds about 140 bytes.",

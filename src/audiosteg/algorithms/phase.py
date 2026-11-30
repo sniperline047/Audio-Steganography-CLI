@@ -109,6 +109,7 @@ PHASE = PhaseCoding(
         "It holds four times as much as echo: a minute of CD audio holds about 620 bytes.",
         "Mostly where the waves start changes, though the fades change loudness somewhat too.",
         "Error correction repairs some bits that are read wrong.",
+        "It survives MP3 best: hide can save it as MP3 down to 64 kbps.",
     ),
     weaknesses=(
         "The change may be heard: measured as noise, it is only 7 to 14 dB below the included tune.",

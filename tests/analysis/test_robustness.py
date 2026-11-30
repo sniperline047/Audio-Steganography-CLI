@@ -59,6 +59,7 @@ def test_lsb_survives_invert_but_not_noise(make_samples: Callable[..., Path], tm
     assert len(list(folder.iterdir())) == 6
 
 
+@pytest.mark.needs_formats
 def test_the_usual_table_leaves_out_mono_for_one_channel_and_adds_lossless_rows(
     make_samples: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
