@@ -38,7 +38,7 @@ The division is rounded down. One character can take up to four UTF-8 bytes.
 
 ## Audio quality
 
-These are signal-to-noise ratios for the included sample (higher is better). The plain rows hide the 43 characters `Hello Peter. I have been waiting for you...`, repeated without a space and cut to 43, 1,024, or 10,240 bytes. The numbers are rounded down. Encrypted messages are random, so their rows are averages of five runs and change a little every time, and so does `LSB_PARITY`.
+These are signal-to-noise ratios for the included `sample` (higher is better). The plain rows hide the 43 characters `Hello Peter. I have been waiting for you...`, repeated without a space and cut to 43, 1,024, or 10,240 bytes. The numbers are rounded down. Encrypted messages are random, so their rows are averages of five runs and change a little every time, and so does `LSB_PARITY`.
 
 | Algorithm | 43 B | 1 KB | 10 KB |
 | --- | --- | --- | --- |
@@ -170,12 +170,13 @@ With `B` complete blocks, the largest message is the largest `m` with `8 * (26 +
 
 | Sound | Plain | Encrypted |
 | --- | --- | --- |
-| The included sample (4.28 s at 22,050 Hz) | too short | too short |
+| `sample` (4.28 s at 22,050 Hz) | too short | too short |
+| `sample_long` (38.4 s at 44,100 Hz) | 86 bytes | 46 bytes |
 | The shortest for an empty message at 44,100 Hz | 8.5 s | 21.2 s |
 | 1 minute at 44,100 Hz | 144 bytes | 104 bytes |
 | 4 minutes at 44,100 Hz | 626 bytes | 586 bytes |
 
-The included sample holds 92 blocks, and the smallest plain message needs 368. No choice of blocks and delays makes it useful: with blocks of 512 frames, which would give 184 bits, 3 to 20% of its bits were read wrong with the loud echo of 0.5, depending on the delays, because it is made of pure tones.
+`sample` holds 92 blocks, and the smallest plain message needs 368. No choice of blocks and delays makes it useful: with blocks of 512 frames, which would give 184 bits, 3 to 20% of its bits were read wrong with the loud echo of 0.5, depending on the delays, because it is made of pure tones. `sample_long` holds 1,653 blocks. It is made of plucked strings and soft brushes, which have few steady tones, and is as long as it is so that 41 bytes fit also with encryption, which needs 1,568 blocks (36.4 s).
 
 These numbers were measured with artificial sounds made by a program: 10 of each (1 tone, 1 silence), each just long enough for a plain message of 20 bytes, which differs in each. "Wrong bits" is the share of wrong bits before error correction, for the strengths 0.2, 0.3, 0.4, and 0.5. "Hidden" counts the files that were accepted.
 
@@ -194,7 +195,8 @@ These numbers were measured with artificial sounds made by a program: 10 of each
 | A steady chord | 16-bit, 44,100 Hz | 39.8 / 25.3 / 9.7 / 7.6 | 0 of 10 | none |
 | A pure tone | 16-bit, 22,050 Hz | 49.2 / 49.2 / 48.8 / 49.2 | 0 of 1 | none |
 | Silence | any | about 50 | 0 of 1 | none |
-| The included sample, 5 times in a row | 16-bit, 22,050 Hz | 24.6 / 18.7 / 10.7 / 5.7 | 5 bytes: 1 of 1 | 0.5 |
+| `sample_long`, 5 random patterns of bits | 16-bit, 44,100 Hz | 0.8 / 0.0 / 0.0 / 0.0 | 41 bytes, plain and encrypted: 6 of 6 | 0.2 |
+| `sample`, 5 times in a row | 16-bit, 22,050 Hz | 24.6 / 18.7 / 10.7 / 5.7 | 5 bytes: 1 of 1 | 0.5 |
 
 Real recordings were not measured. The blocks, delays, and strengths were chosen by such measurements: blocks of 256 frames read music and the sample much worse; 2,048 frames are a little better and hold half as much. Delays of 25 and 50 frames were the best or close to it for speech and music at every rate. Strengths below 0.2 were not tried.
 
@@ -205,7 +207,7 @@ Real recordings were not measured. The blocks, delays, and strengths were chosen
 | 0.4 | 8.1 dB |
 | 0.5 | 6.2 dB |
 
-The SNR was nearly the same for every sound, also for the included sample with random bits in its 92 blocks. So `compare` calls every such file Poor. SNR counts an echo as noise, although it follows the sound, so this is stricter than the ear, but the echo is far from hidden.
+The SNR was nearly the same for every sound, also for `sample` with random bits in its 92 blocks. So `compare` calls every such file Poor. SNR counts an echo as noise, although it follows the sound, so this is stricter than the ear, but the echo is far from hidden.
 
 **Nothing is promised about editing, compressing, or converting the audio.** It was not measured. Anyone who looks for echoes can find and read a message that is not encrypted.
 

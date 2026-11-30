@@ -5,7 +5,7 @@ from typing import Any
 
 from audiosteg.algorithms.echo import EchoHiding
 from audiosteg.analysis.echo_walkthrough import PICTURE_DELAYS, EchoBlock, EchoWalkthrough
-from audiosteg.cli.commands.hide import SAMPLE_WORD, find_seconds
+from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD
 from audiosteg.cli.explain_view import (
     show_character,
     show_letter,
@@ -18,8 +18,6 @@ from audiosteg.cli.views import View, clean_for_json, count_word, describe, form
 from audiosteg.cli.waveform_view import blocks_for, draw_waveform
 
 PICTURE_SCALE = 1000
-EXAMPLE = "Hello"
-CD_RATE = 44100
 FROM_THE_START = (
     "The hide command itself starts at the first frame, and adds a header and error correction "
     "to the message."
@@ -131,14 +129,11 @@ def show_reading(view: View, walkthrough: EchoWalkthrough, algorithm: EchoHiding
 def show_advice(view: View, key: str, algorithm: EchoHiding) -> None:
     """Show the strengths, the weaknesses, and commands to try."""
     show_sentences(view, algorithm)
-    seconds = find_seconds(len(EXAMPLE), algorithm, encrypted=False, frame_rate=CD_RATE)
     show_step(
         view,
         "Try it",
-        f'  audiosteg hide song.wav -m "{EXAMPLE}" -a {key}',
-        "  audiosteg compare song.wav song.stego.wav --details",
-        f"The file song.wav is one of yours. At {CD_RATE:,} frames a second, this message needs "
-        f"{seconds:.1f} s of it, so the tune {SAMPLE_WORD} is too short.",
+        f'  audiosteg hide {LONG_SAMPLE_WORD} -m "Hello" -a {key}',
+        f"  audiosteg compare {LONG_SAMPLE_WORD} {LONG_SAMPLE_WORD}.stego.wav --details",
     )
 
 

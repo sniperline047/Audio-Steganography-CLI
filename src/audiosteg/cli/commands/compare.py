@@ -292,7 +292,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "original",
         type=file_path,
         metavar="ORIGINAL",
-        help="the WAV file before hiding, or the word sample (./sample means a file)",
+        help="the WAV file before hiding, or the word sample or sample_long (./sample means a file)",
     )
     parser.add_argument("encoded", type=file_path, metavar="ENCODED", help="the copy that hide made")
     group = parser.add_mutually_exclusive_group()

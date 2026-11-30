@@ -4,7 +4,9 @@ from questionary import Choice
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands.hide import (
+    LONG_SAMPLE_WORD,
     SAMPLE_FILE,
+    SAMPLE_FILES,
     SAMPLE_WORD,
     HideRequest,
     check_output,
@@ -47,22 +49,23 @@ class HideForm:
         self.overwrite = False
 
     def ask_source(self) -> bool:
-        """Ask whether to use the sample."""
+        """Ask whether to use an included sample."""
         self.input_word = self.prompter.choose(
             "Which audio file?",
             [
                 Choice("The included sample (good for a first try)", value=SAMPLE_WORD),
                 Choice("A WAV file of mine", value=""),
+                Choice("The longer included sample (for echo)", value=LONG_SAMPLE_WORD),
             ],
         )
         self.input_file = find_input(self.input_word)
-        if self.input_word == SAMPLE_WORD:
+        if self.input_word in SAMPLE_FILES:
             self.size = measure_input(self.input_file)
         return True
 
     def ask_input(self) -> bool:
-        """Ask for the input file if the sample is not used."""
-        if self.input_word == SAMPLE_WORD:
+        """Ask for the input file if no included sample is used."""
+        if self.input_word in SAMPLE_FILES:
             return False
         path = self.prompter.file("Path of the WAV file")
         self.size = measure_input(path)

@@ -15,7 +15,7 @@ audiosteg --version
 
 Add `--help` to any command to see its options and examples. Help is always text, even with `--json`.
 
-The word `sample` as the input of `hide`, `inspect`, `compare`, or `explain --file` means the tune that is included in the package. To use a file named `sample`, write `./sample`.
+The word `sample` as the input of `hide`, `inspect`, `compare`, or `explain --file` means the tune that is included in the package, and `sample_long` means a longer one, which is long enough for `echo`. To use a file named `sample`, write `./sample`, and the same for `sample_long`.
 
 ## hide
 
@@ -42,9 +42,9 @@ An option with a value can also be written as one word, such as `--message=-text
 
 Without `-m` and `--message_file`, the message is typed in a terminal, or read from a pipe. Files and pipes are hidden exactly as they are, including a newline at the end. `echo` adds such a newline; `printf` does not. Many terminals limit how long a typed line can be, so use a file for a long message.
 
-If the output file exists, a terminal asks before replacing it; anywhere else, such as when stdin or stderr is not a terminal, `--force` is needed. The program refuses to write to the input file, the message or passphrase file, the included sample, or a symbolic link, even with `--force`. Only the audio is copied; tags and other metadata are not.
+If the output file exists, a terminal asks before replacing it; anywhere else, such as when stdin or stderr is not a terminal, `--force` is needed. The program refuses to write to the input file, the message or passphrase file, an included sample, or a symbolic link, even with `--force`. Only the audio is copied; tags and other metadata are not.
 
-`echo` needs the `signal` extra (`pip install ".[signal]"`). It holds very little, changes how the file sounds, and does not work with every sound: before anything is saved, `hide` reads the message back from its own result, and refuses the file if that fails. Then use another file or another algorithm. A sound that would become too loud is made quieter as a whole, and `hide` says by how much. The included sample is too short for it. With `echo`, a message of 5 bytes needs at least 9.5 seconds at 44,100 Hz, and an encrypted one about 23. See [echo](file_format.md#echo).
+`echo` needs the `signal` extra (`pip install ".[signal]"`). It holds very little, changes how the file sounds, and does not work with every sound: before anything is saved, `hide` reads the message back from its own result, and refuses the file if that fails. Then use another file or another algorithm. A sound that would become too loud is made quieter as a whole, and `hide` says by how much. `sample` is too short for it, so use `sample_long` to try it. With `echo`, a message of 5 bytes needs at least 9.5 seconds at 44,100 Hz, and an encrypted one about 23. See [echo](file_format.md#echo).
 
 ## reveal
 
@@ -148,7 +148,7 @@ Difference saved: difference.wav
   It was amplified 8,230 times. Its loudest sample is at least 12 dB below the maximum.
 ```
 
-A difference file follows the same rules as the output of `hide`: it never replaces an input, the included sample, or a link. If there is no difference, nothing is written.
+A difference file follows the same rules as the output of `hide`: it never replaces an input, an included sample, or a link. If there is no difference, nothing is written.
 
 Sound is played only with `--play`, by a player that the system already has: `afplay` on macOS, Windows itself, or `aplay`, `paplay`, or `ffplay` in `/usr/bin` or `/usr/local/bin` on Linux. It plays private temporary files, which are removed afterwards. Ctrl-C stops the sound and the program. If the program is asked to end while it plays (SIGTERM or SIGHUP), it stops the sound, removes the file, and exits with 143 or 129.
 
@@ -208,7 +208,7 @@ Try it
 | Option | Meaning |
 | --- | --- |
 | `--letter CHARACTER` | The character to hide. The default is `h`. |
-| `--file FILE` | Take the samples from this file instead of the included tune |
+| `--file FILE` | Take the samples from this file instead of an included tune. The default is `sample`, or `sample_long` for `echo`. |
 | `--step` | Wait for Enter after each step. It needs a terminal. |
 
 `lsb_parity` shows the lowest bits of each group of 8 samples, their parity, and the sample that was chosen. `lsb_matching` shows how whole samples move by +1 or -1. Both choose at random, so the output differs from run to run. `lsb_keyed` shows scattered samples, counted from 0 across all channels. Their order comes from a fixed demo seed that is shown, never from a passphrase.
@@ -224,45 +224,45 @@ The character 'h' is 1 byte in UTF-8:
   0x68 = 01101000
 
 Step 2: take real sound
-8 blocks of 1,024 frames of the included tune, from 0.01175 s on (frame 259).
-One block is 46.44 ms long and carries one bit.
+8 blocks of 1,024 frames of the longer included tune, from 0.00096 s on (frame 42).
+One block is 23.22 ms long and carries one bit.
 The hide command itself starts at the first frame, and adds a header and error correction to the message.
 
 Step 3: add an echo to each block
 Each block gets a quiet echo of itself. A short delay means 0, and a longer one means 1.
-  1. hide 0: echo after 25 frames (1.13 ms)
-  2. hide 1: echo after 50 frames (2.27 ms)
-  3. hide 1: echo after 50 frames (2.27 ms)
-  4. hide 0: echo after 25 frames (1.13 ms)
-  5. hide 1: echo after 50 frames (2.27 ms)
-  6. hide 0: echo after 25 frames (1.13 ms)
-  7. hide 0: echo after 25 frames (1.13 ms)
-  8. hide 0: echo after 25 frames (1.13 ms)
-The echo is 40% as strong as the sound. Between blocks it changes smoothly.
+  1. hide 0: echo after 25 frames (0.57 ms)
+  2. hide 1: echo after 50 frames (1.13 ms)
+  3. hide 1: echo after 50 frames (1.13 ms)
+  4. hide 0: echo after 25 frames (0.57 ms)
+  5. hide 1: echo after 50 frames (1.13 ms)
+  6. hide 0: echo after 25 frames (0.57 ms)
+  7. hide 0: echo after 25 frames (0.57 ms)
+  8. hide 0: echo after 25 frames (0.57 ms)
+The echo is 20% as strong as the sound. Between blocks it changes smoothly.
 
 Step 4: look for the echoes
 An echo makes waves in the spectrum, the list of how loud each pitch is. The cepstrum shows these waves: it is high at the delay of the echo.
-The cepstrum of block 2 before, at delays from 15 to 60 frames:
+The cepstrum of block 1 before, at delays from 15 to 60 frames:
   |                                              
   |                                              
-  |     .                         .   |          
-  |...::| :|. ...:.          . .::|:..||..::     
+  |             |.    :                   :  .   
+  |        .:. :|| . :|  :.: .:    ||     | ||: .
              ^25                      ^50
-The cepstrum of block 2 after, at delays from 15 to 60 frames:
-  |                                   |          
-  |                                   |          
-  |     .                         .   |          
-  |  .:.| :|.  .....        .. .::|..:||...:     
+The cepstrum of block 1 after, at delays from 15 to 60 frames:
+  |          |                                   
+  |          |                                   
+  |          |  |.    :                   :  .   
+  |       ...| :|| . :|  :.: .:    ||.    | ||: .
              ^25                      ^50
 The higher of the two numbers decides the bit:
-  1. at 25:  0.278   at 50:  0.256   read 0, right
-  2. at 25: -0.056   at 50:  0.716   read 1, right
-  3. at 25: -0.282   at 50:  0.480   read 1, right
-  4. at 25:  0.166   at 50: -0.377   read 0, right
-  5. at 25: -0.235   at 50:  0.083   read 1, right
-  6. at 25:  0.198   at 50: -0.256   read 0, right
-  7. at 25:  0.102   at 50: -0.343   read 0, right
-  8. at 25:  0.147   at 50: -0.331   read 0, right
+  1. at 25:  0.220   at 50: -0.147   read 0, right
+  2. at 25:  0.050   at 50:  0.150   read 1, right
+  3. at 25: -0.033   at 50:  0.116   read 1, right
+  4. at 25:  0.133   at 50: -0.114   read 0, right
+  5. at 25:  0.059   at 50:  0.128   read 1, right
+  6. at 25:  0.143   at 50: -0.046   read 0, right
+  7. at 25:  0.121   at 50: -0.080   read 0, right
+  8. at 25:  0.208   at 50: -0.017   read 0, right
 8 of 8 bits read right, which gives 'h'.
 Every bit was read right. In a whole message, error correction repairs some wrong bits.
 
@@ -275,9 +275,8 @@ Weaknesses
 - It does not work with every sound, such as silence or pure tones.
 - Anyone who looks for echoes can find the message.
 Try it
-  audiosteg hide song.wav -m "Hello" -a echo
-  audiosteg compare song.wav song.stego.wav --details
-The file song.wav is one of yours. At 44,100 frames a second, this message needs 9.5 s of it, so the tune sample is too short.
+  audiosteg hide sample_long -m "Hello" -a echo
+  audiosteg compare sample_long sample_long.stego.wav --details
 ```
 
 ## algorithms
@@ -315,7 +314,7 @@ The numbers of `compare` are `snr_db` and `snr_note`, `psnr_db` and `psnr_note`,
 
 With `echo`, `samples_per_group` counts the samples of one channel, `samples` and `groups` are empty, and `demo_seed` and `largest_possible_change` are `null`. `read_back` is `null` if the bits that are read are no character. `delays` are the delays for 0 and 1 in frames, `level` is how strong the echo is, and `gain` is below 1 if everything was made quieter. Every item of `blocks` has `block` (from 1), `hidden_bit`, `delay`, `peaks_before` and `peaks_after` (the cepstrum at both delays), and `read_bit`.
 
-`ok` says whether the command finished. If `verify` finds a difference, `ok` is `true`, `exact_match` is `false`, and the exit code is 1. Paths in these fields are as given, except `output` and the file of `difference`, which are absolute, and the input `sample`, which is shown as the path of the included file. Only `reveal` shows a message. A passphrase is never shown.
+`ok` says whether the command finished. If `verify` finds a difference, `ok` is `true`, `exact_match` is `false`, and the exit code is 1. Paths in these fields are as given, except `output` and the file of `difference`, which are absolute, and the inputs `sample` and `sample_long`, which are shown as the paths of the included files. Only `reveal` shows a message. A passphrase is never shown.
 
 The error types are `usage`, `cancelled`, `interrupted`, `input_ended`, `out_of_memory`, `file`, `file_exists`, `file_not_found`, `invalid_value`, `capacity`, `damaged_message`, `invalid_message`, `missing_library`, `no_message`, `not_encrypted`, `passphrase_required`, `unsafe_output`, `unsuitable_audio`, `unsupported_format`, and `wrong_passphrase`.
 

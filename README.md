@@ -120,7 +120,7 @@ To see the cassette on the welcome screen, use a terminal with 24-bit colour and
 
 Know what you want? Skip the menu. Each command does one job and exits.
 
-`sample` is a tune that comes with the project. Use your own `.wav` file in its place whenever you like.
+`sample` is a tune that comes with the project. There's a longer one too, `sample_long`, made for the `echo` algorithm. Use your own `.wav` file in their place whenever you like.
 
 ### 1. Hide a message
 
@@ -204,6 +204,25 @@ Want to hear it? `--play` plays the original, the copy, and then the difference 
 audiosteg compare sample map.wav --play
 ```
 
+### 7. Make the map sing
+
+`echo` hides the message in the sound itself, as tiny echoes. It needs the `[signal]` extra and a longer sound, so use `sample_long`:
+
+```bash
+audiosteg hide sample_long -a echo -m "I solemnly swear that I am up to no good." -o echo_map.wav
+audiosteg reveal echo_map.wav
+```
+
+```
+Message hidden
+Output: echo_map.wav
+Algorithm: echo
+Encrypted: no, anyone can read the message
+I solemnly swear that I am up to no good.
+```
+
+One honest warning: unlike the others, this echo can be heard, and `compare sample_long echo_map.wav` calls the copy Poor.
+
 > [!TIP]
 > Share the file as a WAV. Converting it to MP3, editing it, or sending it through an app that compresses audio wipes the map clean.
 
@@ -243,7 +262,7 @@ These are the ones you'll use most. Add `--help` to any command to see them all,
 | `lsb_matching` | Adds or subtracts 1 instead of replacing a bit | Leaving less of a pattern. It is read as `lsb`. |
 | `lsb_parity` | Hides 1 bit in each group of 8 samples | Short messages, with the changes spread out |
 | `lsb_keyed` | Encrypts the message and scatters its bits with your passphrase | A map that `inspect` can't even find. Add `-p` to read it. |
-| `echo` | Hides 1 bit in each block of 1,024 frames, as a short echo you can hear | Seeing how sound itself can carry a message. Very little room; needs `[signal]` and your own longer file. |
+| `echo` | Hides 1 bit in each block of 1,024 frames, as a short echo you can hear | Seeing how sound itself can carry a message. Very little room; needs `[signal]` and uses `sample_long`, the longer tune. |
 
 ## Explain mode
 

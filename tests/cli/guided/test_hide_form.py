@@ -65,7 +65,7 @@ def test_back_from_every_question(guide: Any, make_wav: Callable[..., Path], tmp
     back = DOWN * 2 + ENTER
     result = guide(
         START,
-        ("Which audio file?", back),
+        ("Which audio file?", DOWN * 3 + ENTER),
         START,
         OWN_FILE,
         ("Path of the WAV file:", ESCAPE),
@@ -544,6 +544,24 @@ def test_a_sound_that_is_too_short_for_echoes_is_not_called_a_large_message(
     result = guide(START, OWN_FILE, INPUT, message("x" * 600), ("Which algorithm?", CTRL_C), leave=False)
     assert "The message is too large for some algorithms. These can hold it: lsb, " in result.text
     assert "too short" not in result.text
+
+
+@pytest.mark.needs_signal
+def test_the_longer_sample_holds_an_echo_message(
+    guide: Any, run: Any, encryption: Callable[[bool], None], tmp_path: Path
+) -> None:
+    encryption(False)
+    longer = ("Which audio file?", DOWN * 2 + ENTER)
+    output = ("Output file [sample_long.stego.wav]:", ENTER)
+    result = guide(START, longer, message("hidden"), ECHO_NUMBER, output)
+    assert result.code == 0
+    written = tmp_path / "sample_long.stego.wav"
+    assert decode(str(written)) == "hidden"
+    content = written.read_bytes()
+    command = COMMAND.search(result.text)[1]
+    assert command == "audiosteg hide sample_long -a echo -o sample_long.stego.wav"
+    assert run(*words_of(command)[1:], "--force", stdin=b"hidden").code == 0
+    assert written.read_bytes() == content
 
 
 @pytest.mark.needs_signal

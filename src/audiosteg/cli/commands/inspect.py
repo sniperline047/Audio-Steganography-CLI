@@ -15,7 +15,7 @@ EXAMPLES = """examples:
 
 
 def inspect_file(word: str, view: View) -> None:
-    """Show what is known about a file, or about the sample."""
+    """Show what is known about a file, or about an included sample."""
     from audiosteg.analysis.inspection import inspect
     from audiosteg.cli.inspect_view import show_inspection
 
@@ -35,5 +35,5 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "file",
         type=file_path,
         metavar="FILE",
-        help="the WAV file, or the word sample (./sample means a file)",
+        help="the WAV file, or the word sample or sample_long (./sample means a file)",
     )

@@ -47,7 +47,7 @@ def test_windows_shows_only_characters_that_every_shell_leaves_alone(
     assert command_line("audiosteg", "reveal", path) == shown
 
 
-@pytest.mark.parametrize("path", ["-p", "--json", "sample"])
+@pytest.mark.parametrize("path", ["-p", "--json", "sample", "sample_long"])
 def test_a_path_is_never_an_option_or_the_sample(path: str) -> None:
     assert path_word(path) == os.path.join(".", path)
 

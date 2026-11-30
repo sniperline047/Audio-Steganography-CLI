@@ -92,7 +92,8 @@ Audio-Steganography-CLI/
 │   │   ├── stego_file.py   Hiding and reading with one algorithm
 │   │   └── wav_io.py       WAV reading and writing
 │   ├── data/
-│   │   └── sample.wav
+│   │   ├── sample.wav
+│   │   └── sample_long.wav
 │   ├── utils/
 │   │   ├── output_path.py  Output path checks
 │   │   ├── safe_write.py   One-step file writing
@@ -109,7 +110,7 @@ Audio-Steganography-CLI/
 
 Imports point one way: `cli` uses `analysis`, `analysis` uses `algorithms`, `algorithms` uses `core`, and `core` uses `utils`. A folder may also use any folder further along that chain, but never one before it.
 
-`src/audiosteg/data/sample.wav` is an original tune. Run `python scripts/generate_sample_audio.py` to create it again.
+`src/audiosteg/data/sample.wav` and `sample_long.wav` are original tunes, under the same licence as the code. Run `python scripts/generate_sample_audio.py` to create them again. Both must stay identical, byte for byte.
 
 ## Add an algorithm
 

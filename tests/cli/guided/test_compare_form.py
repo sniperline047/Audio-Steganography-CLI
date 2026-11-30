@@ -11,7 +11,7 @@ from audiosteg.cli.guided import compare_form
 
 DOWN, ENTER, ESCAPE, CTRL_C, CTRL_D = "\x1b[B", "\r", "\x1b", "\x03", "\x04"
 COMPARE = ("What would you like to do?", DOWN * 4 + ENTER)
-ORIGINAL = "Original (sample means the included tune) [sample]:"
+ORIGINAL = "Original (sample and sample_long mean the included tunes) [sample]:"
 COPY = "Copy with the hidden message:"
 LEVEL = "How much do you want to see?"
 NAMES = "Names from snr, psnr, changes, where, waveform, with commas [snr,changes]:"

@@ -4,7 +4,7 @@ import os
 import shlex
 import subprocess
 
-from audiosteg.cli.commands.hide import SAMPLE_WORD
+from audiosteg.cli.commands.hide import SAMPLE_FILES
 
 WINDOWS_SAFE = "_-.:\\/ "
 
@@ -29,5 +29,5 @@ def option_safe(path: str) -> str:
 
 
 def path_word(path: str) -> str:
-    """Return a path that cannot be mistaken for an option or for the sample."""
-    return os.path.join(".", path) if path == SAMPLE_WORD else option_safe(path)
+    """Return a path that cannot be mistaken for an option or for an included sample."""
+    return os.path.join(".", path) if path in SAMPLE_FILES else option_safe(path)

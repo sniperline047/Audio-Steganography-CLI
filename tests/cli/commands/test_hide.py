@@ -17,6 +17,7 @@ from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands import hide
 from audiosteg.cli.commands.hide import HideRequest, check_not_sample, check_output, default_output
 from audiosteg.cli.results import HideResult
+from audiosteg.core import signal_file
 from audiosteg.errors import UnsafeOutputError
 
 needs_sigint = pytest.mark.skipif(NO_SIGINT, reason="Ctrl-C cannot be sent to one process here")
@@ -43,9 +44,46 @@ def test_a_sound_that_is_too_short_for_echoes_is_explained(run: Any, tmp_path: P
     assert result.errors == (
         "Error: The audio file is too short for this algorithm, even for an empty message. "
         "With echo, this message needs at least 18.9 s of sound like this. "
+        "Use the longer included tune, sample_long, which is long enough. "
         "Use the algorithm lsb, which can hold it, or a longer audio file.\n"
     )
     assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_signal
+def test_the_longer_sample_is_suggested_only_if_it_helps(run: Any, make_wav: Callable[..., Path]) -> None:
+    make_wav()
+    for words in (["sample", "-m", "x" * 87], ["input.wav", "-m", "x"], ["sample_long", "-m", "x" * 87]):
+        result = run("hide", *words, "-a", "echo")
+        assert (result.code, "longer included tune" in result.errors) == (1, False)
+    assert "longer included tune" in run("hide", "sample", "-m", "x" * 86, "-a", "echo").errors
+    assert run("hide", "sample_long", "-m", "x" * 86, "-a", "echo").code == 0
+
+
+@pytest.mark.needs_signal
+@pytest.mark.parametrize(
+    ("words", "seen"),
+    [([], {}), pytest.param(["-p"], {"hidden": ("mischief-managed",) * 2}, marks=pytest.mark.needs_crypto)],
+)
+@pytest.mark.usefixtures("fast_scrypt")
+def test_the_longer_sample_holds_the_oath_comfortably(
+    run: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, words: list[str], seen: dict[str, Any]
+) -> None:
+    oath, strains = "I solemnly swear that I am up to no good.", []
+    original = signal_file.read_back
+
+    def read_back(*arguments: Any) -> float | None:
+        strains.append(original(*arguments))
+        return strains[-1]
+
+    monkeypatch.setattr(signal_file, "read_back", read_back)
+    before = Path(hide.SAMPLE_FILES["sample_long"]).read_bytes()
+    result = run("hide", "sample_long", "-m", oath, "-a", "echo", *words, **seen, terminals=ALL)
+    assert result.code == 0
+    assert len(strains) == 1 and strains[0] < 0.5
+    passphrase = "mischief-managed" if words else None
+    assert decode(str(tmp_path / "sample_long.stego.wav"), passphrase=passphrase) == oath
+    assert Path(hide.SAMPLE_FILES["sample_long"]).read_bytes() == before
 
 
 @pytest.mark.needs_signal
@@ -362,8 +400,9 @@ def test_the_input_file_cannot_be_the_output(
 
 
 @pytest.mark.parametrize("kind", ["path", "linked_folder", "hard_link", "symbolic_link", "other_case"])
+@pytest.mark.parametrize("word", ["sample", "sample_long"])
 def test_the_included_sample_cannot_be_the_output(
-    make_wav: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+    make_wav: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, word: str
 ) -> None:
     folder = tmp_path / "data"
     folder.mkdir()
@@ -382,7 +421,7 @@ def test_the_included_sample_cannot_be_the_output(
         pytest.skip("this system does not allow this kind of link")
     if not output.exists():
         pytest.skip("this file system tells letter cases apart")
-    monkeypatch.setattr(hide, "SAMPLE_FILE", str(sample))
+    monkeypatch.setitem(hide.SAMPLE_FILES, word, str(sample))
     reason = "symbolic link" if kind == "symbolic_link" else "included sample"
     with pytest.raises(UnsafeOutputError, match=reason):
         check_output(str(make_wav()), str(output))
@@ -392,7 +431,8 @@ def test_the_included_sample_cannot_be_the_output(
 def test_a_missing_sample_does_not_block_other_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     output = tmp_path / "output.wav"
     output.write_bytes(b"old")
-    monkeypatch.setattr(hide, "SAMPLE_FILE", str(tmp_path / "missing.wav"))
+    for word in hide.SAMPLE_FILES:
+        monkeypatch.setitem(hide.SAMPLE_FILES, word, str(tmp_path / "missing.wav"))
     check_not_sample(str(output))
 
 
@@ -741,3 +781,16 @@ def test_an_existing_output_is_named_relative_to_the_current_folder(
     (tmp_path / "out.wav").write_bytes(b"keep me")
     result = run("hide", "input.wav", "-m", "x", "-o", "out.wav", cwd=tmp_path)
     assert "already exists: out.wav\n" in result.errors
+
+
+def test_the_word_for_the_longer_sample(run: Any, make_wav: Callable[..., Path], tmp_path: Path) -> None:
+    assert run("hide", "sample_long", "-m", "x").code == 0
+    assert decode(str(tmp_path / "sample_long.stego.wav")) == "x"
+    fields = json.loads(run("hide", "sample_long", "-m", "x", "-o", "a.wav", "--json").output)
+    assert fields["input"] == hide.SAMPLE_FILES["sample_long"]
+    make_wav(name="sample_long")
+    fields = json.loads(run("hide", "./sample_long", "-m", "x", "-o", "b.wav", "--json").output)
+    assert fields["input"] == "./sample_long"
+    assert (tmp_path / "b.wav").stat().st_size < 10_000
+    refused = run("hide", "sample", "-m", "x", "-o", hide.SAMPLE_FILES["sample_long"], "--force")
+    assert (refused.code, "which cannot be replaced" in refused.errors) == (1, True)

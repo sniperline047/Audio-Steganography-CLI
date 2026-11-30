@@ -6,7 +6,7 @@ from collections.abc import Callable
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.analysis.walkthrough import DEMO_SEED, Walkthrough, largest_possible_change
 from audiosteg.cli.change_view import change_fields, group_fields, show_groups, show_samples
-from audiosteg.cli.commands.hide import SAMPLE_FILE, SAMPLE_WORD
+from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD, SAMPLE_FILE, SAMPLE_FILES, SAMPLE_WORD
 from audiosteg.cli.views import View, clean_for_json, count_word, describe, display_path, format_time
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.signal_algorithm import SignalAlgorithm
@@ -60,7 +60,8 @@ def show_character(view: View, letter: str, data: bytes) -> None:
 
 def source_name(path: str) -> str:
     """Return the name of the file that the sound comes from."""
-    return "the included tune" if path == SAMPLE_FILE else display_path(path)
+    names = {SAMPLE_FILE: "the included tune", SAMPLE_FILES[LONG_SAMPLE_WORD]: "the longer included tune"}
+    return names.get(path) or display_path(path)
 
 
 def show_place(view: View, path: str, walkthrough: Walkthrough, algorithm: Algorithm) -> None:

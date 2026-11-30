@@ -92,7 +92,7 @@ jobs:
       - name: Check that the sample audio is reproducible
         run: |
           python scripts/generate_sample_audio.py
-          git diff --exit-code -- src/audiosteg/data/sample.wav
+          git diff --exit-code -- src/audiosteg/data
 
   build:
     name: Build and install
@@ -111,9 +111,9 @@ jobs:
         run: |
           set -euo pipefail
           unzip -Z1 "$RUNNER_TEMP"/dist/*.whl | tee "$RUNNER_TEMP/wheel_files.txt"
-          data=$(grep '^audiosteg/data/.' "$RUNNER_TEMP/wheel_files.txt")
-          test "$data" = audiosteg/data/sample.wav
-          if grep -vE '^audiosteg/([a-z_]+/)*[a-z_]+\.py$|^audiosteg/py\.typed$|^audiosteg/data/sample\.wav$|^audiosteg-[^/]+\.dist-info/' "$RUNNER_TEMP/wheel_files.txt"; then
+          data=$(grep '^audiosteg/data/.' "$RUNNER_TEMP/wheel_files.txt" | LC_ALL=C sort)
+          test "$data" = "$(printf 'audiosteg/data/sample%s.wav\n' '' _long)"
+          if grep -vE '^audiosteg/([a-z_]+/)*[a-z_]+\.py$|^audiosteg/py\.typed$|^audiosteg/data/sample(_long)?\.wav$|^audiosteg-[^/]+\.dist-info/' "$RUNNER_TEMP/wheel_files.txt"; then
             echo "The wheel contains unexpected files."
             exit 1
           fi
@@ -176,21 +176,16 @@ jobs:
           jq -e '.quality == "Excellent" and .largest_change == 1' "$RUNNER_TEMP/compare.json"
           "$plain/audiosteg" explain lsb | grep -F "Reading the same bits gives 'h' again."
           rm sample.stego.wav
-          "$plain/python" - <<'EOF'
-          import random, wave
-          with wave.open("noise.wav", "wb") as audio:
-              audio.setparams((1, 2, 22050, 0, "NONE", ""))
-              audio.writeframes(random.Random(1).randbytes(2 * 500_000))
-          EOF
-          "$signal/audiosteg" hide noise.wav -m "Hello echo" -a echo
-          test "$("$signal/audiosteg" reveal noise.stego.wav)" = "Hello echo"
-          "$signal/audiosteg" verify noise.stego.wav -m "Hello echo"
+          oath="I solemnly swear that I am up to no good."
+          "$signal/audiosteg" hide sample_long -m "$oath" -a echo
+          test "$("$signal/audiosteg" reveal sample_long.stego.wav)" = "$oath"
+          "$signal/audiosteg" verify sample_long.stego.wav -m "$oath"
           "$signal/audiosteg" explain echo
           for folder in "$plain" "$crypto"; do
-            if "$folder/audiosteg" reveal noise.stego.wav -a echo 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
+            if "$folder/audiosteg" reveal sample_long.stego.wav -a echo 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
             grep -F 'pip install ".[signal]"' "$RUNNER_TEMP/missing.txt"
           done
-          rm noise.wav noise.stego.wav
+          rm sample_long.stego.wav
           test "$(ls)" = key.txt
 
   badge:

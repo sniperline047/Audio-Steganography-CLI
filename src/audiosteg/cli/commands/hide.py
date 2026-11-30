@@ -40,6 +40,11 @@ EXAMPLES = """examples:
 """
 SAMPLE_FILE = str(files("audiosteg") / "data" / "sample.wav")
 SAMPLE_WORD = "sample"
+LONG_SAMPLE_WORD = "sample_long"
+SAMPLE_FILES = {
+    SAMPLE_WORD: SAMPLE_FILE,
+    LONG_SAMPLE_WORD: str(files("audiosteg") / "data" / "sample_long.wav"),
+}
 SIZE_ADVICE = "Use a longer audio file or a shorter message."
 DEFAULT_ALGORITHM = next(iter(ALGORITHMS))
 
@@ -57,8 +62,8 @@ class HideRequest:
 
 
 def find_input(word: str) -> str:
-    """Return the path of the included sample for the word sample, and any other path unchanged."""
-    return SAMPLE_FILE if word == SAMPLE_WORD else word
+    """Return the path of an included sample for its word, and any other path unchanged."""
+    return SAMPLE_FILES.get(word, word)
 
 
 def default_output(input_file: str) -> str:
@@ -69,11 +74,12 @@ def default_output(input_file: str) -> str:
 
 
 def check_not_sample(output_file: str) -> None:
-    """Refuse to replace the sample that is included in the package."""
-    if not os.path.exists(output_file) or not os.path.exists(SAMPLE_FILE):
+    """Refuse to replace a sample that is included in the package."""
+    if not os.path.exists(output_file):
         return
-    if os.path.samefile(output_file, SAMPLE_FILE):
-        raise UnsafeOutputError("The output path is the included sample, which cannot be replaced.")
+    for sample in SAMPLE_FILES.values():
+        if os.path.exists(sample) and os.path.samefile(output_file, sample):
+            raise UnsafeOutputError("The output path is the included sample, which cannot be replaced.")
 
 
 def check_output(input_file: str, chosen_path: str) -> tuple[str, bool]:
@@ -125,6 +131,11 @@ def advise(request: HideRequest) -> str:
         return advice
     length = len(message_to_bytes(request.message))
     seconds = find_seconds(length, algorithm, encrypted, size.frame_rate)
+    long = measure_input(SAMPLE_FILES[LONG_SAMPLE_WORD])
+    if request.input_file == SAMPLE_FILE and message_fits(
+        length, long.samples, algorithm, encrypted, long.channels
+    ):
+        advice = f"Use the longer included tune, {LONG_SAMPLE_WORD}, which is long enough. {advice}"
     return (
         f"With {request.algorithm}, this message needs at least {seconds:.1f} s of sound like this. {advice}"
     )
@@ -197,7 +208,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "input",
         type=file_path,
         metavar="INPUT",
-        help="the WAV file to copy, or the word sample (./sample means a file)",
+        help="the WAV file to copy, or the word sample or sample_long (./sample means a file)",
     )
     add_message_options(parser)
     parser.add_argument(
