@@ -501,14 +501,16 @@ The format of a file is told by its first bytes, not its name, so a FLAC file na
 | Format | Read | Written | Needs |
 | --- | --- | --- | --- |
 | WAV | Uncompressed integer PCM, 8, 16, 24, or 32-bit | Yes | Nothing |
-| FLAC | 8, 16, or 24-bit | Yes, up to 24-bit | `[formats]` |
-| AIFF and AIFF-C | Integer PCM, 8, 16, 24, or 32-bit, in either byte order | Yes, as plain AIFF | `[formats]` |
+| FLAC | 8, 16, or 24-bit | Yes, up to 24-bit, 8 channels, and 655,350 Hz | `[formats]` |
+| AIFF and AIFF-C | Integer PCM, 8, 16, 24, or 32-bit, in either byte order | Yes, as plain AIFF, up to 32,767 channels and 1,073,741,823 Hz | `[formats]` |
 | MP3 | Yes, decoded to 16-bit | Never | `[formats]` |
 
 - WAV: the limit for encoding is 1 GiB. Streamed files with no stated audio size and files with padded samples are not supported. A truncated file (shorter than its header says) cannot be used for encoding; it can still be decoded if the whole message is there. Some PCM files use the "extensible" WAV header. Python 3.11 cannot read that header; Python 3.12 and newer can.
-- FLAC and AIFF keep every sample exactly, so every algorithm works on them and a message survives being saved and read again. A 32-bit sound cannot be saved as FLAC: the program refuses before it asks for the message. Use `.wav` or `.aiff`.
+- FLAC and AIFF keep every sample exactly, so every algorithm works on them and a message survives being saved and read again. A sound that the chosen format cannot hold, such as a 32-bit sound or one with 9 channels as FLAC, is refused before the program asks for the message. Use `.wav` or `.aiff`.
+- An AIFF file with two COMM chunks, or a sample rate that is not a usable number (below 1 Hz, 2³⁰ Hz or more, infinite), is refused rather than read with a guessed rate. A FLAC file that does not state its length (a streamed file) is refused too.
+- An MP3 file may start with a tag (ID3). A WAV or AIFF file behind such a tag is refused.
 - MP3 throws away details that ears do not notice, and a message lives in exactly such details, so a message is never saved as MP3. An MP3 file can be the cover: it is decoded to 16-bit samples and the copy is a WAV file with the same sample rate and channels. Decoders on different processors may differ by 1 in a few samples, so two computers can make slightly different copies of the same MP3 file. Messages in those copies still read back, because the copies are WAV files.
 - Floating point samples, μ-law, A-law, and other compressed kinds of WAV or AIFF are not supported.
-- The limit of 1 GiB holds for the file and for its decoded sound, which is checked before anything is decoded.
+- The limit of 1 GiB holds for every file. A FLAC or MP3 file may hold at most 512 MiB of decoded sound, which is about 50 minutes of CD audio or 30 minutes of 48 kHz 24-bit stereo, and an AIFF file 1 GiB. The length is checked before anything is decoded, and again while an MP3 file is decoded, as MP3 files often only estimate it. A decoded file takes about as much memory as its decoded sound.
 - Only the sound is copied. Tags and other metadata, such as a title or cover art, are not copied to the new file.
 - Without `[formats]`, a FLAC, AIFF, or MP3 file is refused with `FLAC files need an optional library (soundfile). To install it, run: pip install ".[formats]"`. WAV files still work.
