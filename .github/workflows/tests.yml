@@ -178,7 +178,7 @@ jobs:
           rm sample.stego.wav wrong.txt
           "$plain/audiosteg" hide sample -m Hello
           "$plain/audiosteg" inspect sample.stego.wav --json > "$RUNNER_TEMP/inspect.json"
-          jq -e '.messages == [{"algorithm": "lsb", "encrypted": false, "size": 5, "problem": null}]' "$RUNNER_TEMP/inspect.json"
+          jq -e '.messages == [{"algorithm": "lsb", "encrypted": false, "size": 5, "problem": null, "upside_down": false}]' "$RUNNER_TEMP/inspect.json"
           "$plain/audiosteg" compare sample sample.stego.wav --json > "$RUNNER_TEMP/compare.json"
           jq -e '.quality == "Excellent" and .largest_change == 1' "$RUNNER_TEMP/compare.json"
           "$plain/audiosteg" explain lsb | grep -F "Reading the same bits gives 'h' again."
@@ -199,8 +199,8 @@ jobs:
           "$signal/audiosteg" attack map.wav --with invert --json | jq -e '.outcome == "exact" and .wrong_bits == 0'
           "$signal/audiosteg" attack map.wav --with noise:30dB --force --json | jq -e '.outcome == "not_found"'
           if "$signal/audiosteg" attack map.wav --with noise --force | grep -F "$oath"; then exit 1; fi
-          "$signal/audiosteg" attack sample_long --table -a phase --with invert --with gain --json |
-            jq -e '[.rows[].results[0].outcome] == ["not_found", "exact"]'
+          "$signal/audiosteg" attack sample_long --table -a phase --with invert --with cut_start --json |
+            jq -e '[.rows[].results[0].outcome] == ["exact", "not_found"]'
           if "$plain/audiosteg" attack map.wav --with invert -o other.wav 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
           grep -F 'pip install ".[signal]"' "$RUNNER_TEMP/missing.txt"
           rm map.wav map.damaged.wav

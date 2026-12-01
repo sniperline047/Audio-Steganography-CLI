@@ -346,3 +346,20 @@ def test_a_message_only_a_passphrase_finds_is_hidden_in_a_clean_file(
 def test_only_the_algorithms_that_can_look_here_are_tried_with_a_passphrase(no_numpy: None) -> None:
     assert detection.passphrase_only_here() == ("lsb_keyed",)
     assert detection.PASSPHRASE_ONLY == ("lsb_keyed", "spread_spectrum")
+
+
+@pytest.mark.needs_signal
+@pytest.mark.parametrize("key", ["spread_spectrum", "phase"])
+def test_a_message_in_sound_upside_down_is_detected(
+    make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path, key: str
+) -> None:
+    from audiosteg.algorithms.registry import ALGORITHMS
+    from audiosteg.core.stego_file import Revealed
+
+    cover = make_wav(frames=noise_for(key))
+    encode(str(cover), str(tmp_path / "output.wav"), "map", ALGORITHMS[key])
+    upside_down = str(turn_upside_down(tmp_path / "output.wav"))
+    assert detect(upside_down) == (ALGORITHMS[key], Header(False, 3))
+    assert detection.reveal(upside_down) == Revealed("map", True)
+    assert decode(upside_down) == "map"
+    assert detect(str(turn_upside_down(cover, "cover_upside_down.wav"))) is None

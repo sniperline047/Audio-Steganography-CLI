@@ -142,7 +142,7 @@ def test_the_sound_methods_and_the_passphrase(tmp_path: Path) -> None:
     ]
     assert table.columns == (Column("phase"), Column("lsb_keyed", True), Column("spread_spectrum", True))
     inverted, quieter = table.rows
-    assert inverted.cells == (Cell(NOT_FOUND, 1.0), Cell(EXACT, None), Cell(NOT_FOUND, None))
+    assert inverted.cells == (Cell(EXACT, 0.0), Cell(EXACT, None), Cell(EXACT, None))
     assert quieter.cells == (Cell(EXACT, 0.0), Cell(NOT_FOUND, None), Cell(EXACT, None))
 
 
@@ -199,3 +199,40 @@ def test_the_table_uses_the_given_seed(make_samples: Callable[..., Path], tmp_pa
     assert (table.seed, table.message_length) == (11, 6)
     expected = damage(read_audio(str(tmp_path / "0.wav")), spells("noise"), 11)
     assert read_audio(str(tmp_path / "0_0.wav")).frames == expected.frames
+
+
+@pytest.mark.needs_signal
+def test_bits_are_counted_the_way_up_that_finds_the_message(
+    turn_upside_down: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core import signal_file
+
+    clean = tmp_path / "clean.wav"
+    encode(LONG, str(clean), "map", ALGORITHMS["phase"])
+    upside_down = turn_upside_down(clean)
+    size = container_overhead(False) + 3
+    assert wrong_share(str(clean), str(upside_down), ALGORITHMS["phase"], size) == 0
+
+    def damaged(*args: object) -> None:
+        raise DamagedMessageError("The hidden message is damaged.")
+
+    monkeypatch.setattr(signal_file, "find_header", damaged)
+    assert wrong_share(str(clean), str(upside_down), ALGORITHMS["phase"], size) == 1
+
+
+@pytest.mark.needs_signal
+def test_a_header_too_long_for_the_sound_is_counted_as_it_is(
+    turn_upside_down: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core import signal_file
+
+    clean = tmp_path / "clean.wav"
+    encode(LONG, str(clean), "map", ALGORITHMS["phase"])
+    upside_down = turn_upside_down(clean)
+    monkeypatch.setattr(type(ALGORITHMS["phase"]), "largest_container", lambda *args, **options: 0)
+    with pytest.raises(DamagedMessageError, match="longer than the audio file"):
+        signal_file.find_header(
+            signal_file.sound_in_memory(read_audio(str(upside_down))), ALGORITHMS["phase"]
+        )
+    size = container_overhead(False) + 3
+    assert wrong_share(str(clean), str(upside_down), ALGORITHMS["phase"], size) == 1

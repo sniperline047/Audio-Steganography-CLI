@@ -78,6 +78,7 @@ class AttackResult:
     :param wrong_bits: The share of hidden bits that changed, or None where it cannot be measured
     :param keyed_hint: What to say about messages that only a passphrase finds, or None
     :param only_with_passphrase: The algorithm that was named but cannot look without its passphrase, or None
+    :param upside_down: Whether the message was read again from the sound turned upside down
     """
 
     input_file: str
@@ -90,6 +91,7 @@ class AttackResult:
     wrong_bits: float | None
     keyed_hint: str | None = None
     only_with_passphrase: str | None = None
+    upside_down: bool = False
 
 
 def check_numpy() -> None:
@@ -158,19 +160,23 @@ def still_found(path: str, algorithm: Algorithm | SignalAlgorithm) -> bool:
 
 def read_after(
     input_file: str, output_file: str, hidden: HiddenMessage, passphrase: str | None, before: str | None
-) -> str:
-    """Say what happened to the message: the same text, damaged, not found, or not checked."""
+) -> tuple[str, bool]:
+    """
+    Say what happened to the message: the same text, damaged, not found, or not checked.
+
+    :return: The outcome, and whether the copy was read from the sound upside down
+    """
     try:
         if before is None:
             algorithm = ALGORITHMS[str(hidden.algorithm)]
-            return UNCHECKED if still_found(output_file, algorithm) else NOT_FOUND
+            return (UNCHECKED if still_found(output_file, algorithm) else NOT_FOUND), False
         copy = HiddenMessage(output_file, hidden.algorithm, hidden.encrypted)
-        after = read_message(copy, passphrase).message
+        after = read_message(copy, passphrase)
     except NoMessageError:
-        return NOT_FOUND
+        return NOT_FOUND, False
     except StegoError:
-        return DAMAGED
-    return EXACT if after == before else WRONG
+        return DAMAGED, False
+    return (EXACT if after.message == before else WRONG), after.upside_down
 
 
 def measure_bits(input_file: str, output_file: str, hidden: HiddenMessage) -> float | None:
@@ -284,7 +290,7 @@ def attack_file(
         advice = None if wanted or asked or algorithm is not None else keyed_hint(input_file)
         return AttackResult(input_file, output_file, spells, args.seed, None, False, None, None, advice)
     before = None if revealed is None else revealed.message
-    outcome = read_after(input_file, output_file, hidden, passphrase, before)
+    outcome, upside_down = read_after(input_file, output_file, hidden, passphrase, before)
     return AttackResult(
         input_file,
         output_file,
@@ -294,6 +300,7 @@ def attack_file(
         hidden.encrypted,
         outcome,
         measure_bits(input_file, output_file, hidden),
+        upside_down=upside_down,
     )
 
 

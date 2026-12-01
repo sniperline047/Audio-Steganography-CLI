@@ -30,6 +30,7 @@ DRAWING_CHARACTERS = "╭─╮│╰╯▀▄"
 DUMB_TERMINALS = ("dumb", "unknown")
 NOT_ENCRYPTED = "This message was not encrypted, so anyone could have written it."
 ENCRYPTED = "This message was encrypted."
+UPSIDE_DOWN = "The sound was upside down, so it was read the other way round."
 MADE_QUIETER = "The result would have been too loud, so the whole file was made quieter ({} of its level)."
 LITTLE_ROOM = (
     "The message was read back from the MP3 file, but only with little room to spare. Another MP3 "
@@ -359,6 +360,9 @@ class View:
         else:
             self.write_exactly(result.message)
             start = "\n" if self.err.is_terminal else ""
+        if result.upside_down:
+            self.note(UPSIDE_DOWN, start=start)
+            start = ""
         self.note(protection(result.encrypted), "green" if result.encrypted else "yellow", start)
 
     def write_exactly(self, message: str) -> None:
@@ -392,6 +396,8 @@ class View:
         ]
         title = "The message matches" if accuracy.exact_match else "The message does not match"
         self.out.panel(title, rows, "green" if accuracy.exact_match else "red")
+        if result.revealed.upside_down:
+            self.note(UPSIDE_DOWN)
 
     def show_algorithms(self) -> None:
         """Show every algorithm."""
@@ -425,6 +431,7 @@ def reveal_fields(result: RevealResult) -> dict[str, Any]:
         "file": clean_for_json(result.file),
         "algorithm": result.algorithm,
         "encrypted": result.encrypted,
+        "upside_down": result.upside_down,
     }
 
 

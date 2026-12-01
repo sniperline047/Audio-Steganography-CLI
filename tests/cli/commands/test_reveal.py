@@ -12,6 +12,7 @@ from audiosteg import encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.commands.reveal import passphrase_words
+from audiosteg.cli.views import UPSIDE_DOWN
 from audiosteg.core import stego_file
 from audiosteg.errors import NoMessageError
 
@@ -230,6 +231,7 @@ def test_json_describes_the_message(run: Any, hide: Callable[[str], Path]) -> No
         "file": str(path),
         "algorithm": "lsb",
         "encrypted": False,
+        "upside_down": False,
         "message": UNSAFE,
     }
 
@@ -369,7 +371,9 @@ def test_lsb_matching_is_reported_as_lsb(run: Any, make_wav: Callable[..., Path]
         fields = json.loads(run("reveal", output, *words, "--json").output)
         assert (fields["algorithm"], fields["message"]) == ("lsb", "hidden")
     found = json.loads(run("inspect", output, "--json").output)["messages"]
-    assert found == [{"algorithm": "lsb", "encrypted": False, "size": 6, "problem": None}]
+    assert found == [
+        {"algorithm": "lsb", "encrypted": False, "size": 6, "problem": None, "upside_down": False}
+    ]
 
 
 @pytest.mark.needs_crypto
@@ -481,3 +485,31 @@ def test_a_flac_file_is_decoded_once(
     count_decodes.clear()
     assert run("reveal", "song.stego.flac").output == "Mischief managed"
     assert len(count_decodes) == 1
+
+
+@pytest.mark.needs_signal
+def test_a_message_read_from_sound_upside_down_says_so(
+    run: Any, make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
+) -> None:
+    encode(str(make_wav(frames=noise_for("phase"))), str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"])
+    upside_down = turn_upside_down(tmp_path / "map.wav")
+    result = run("reveal", upside_down)
+    assert (result.code, result.output) == (0, "map")
+    assert result.errors == f"{UPSIDE_DOWN}\n{NOT_ENCRYPTED}"
+    as_json = json.loads(run("reveal", upside_down, "--json").output)
+    assert (as_json["upside_down"], as_json["message"]) == (True, "map")
+    assert "upside down" not in run("reveal", tmp_path / "map.wav").errors
+
+
+@pytest.mark.needs_crypto
+@pytest.mark.needs_signal
+@pytest.mark.usefixtures("fast_scrypt")
+def test_a_keyed_message_read_from_sound_upside_down_says_so(
+    run: Any, make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
+) -> None:
+    source = str(make_wav(frames=noise_for("spread_spectrum")))
+    encode(source, str(tmp_path / "map.wav"), "map", ALGORITHMS["spread_spectrum"], passphrase="sesame")
+    (tmp_path / "key.txt").write_text("sesame")
+    result = run("reveal", turn_upside_down(tmp_path / "map.wav"), "--passphrase_file", "key.txt", "--json")
+    fields = json.loads(result.output)
+    assert (fields["algorithm"], fields["upside_down"], fields["message"]) == ("spread_spectrum", True, "map")

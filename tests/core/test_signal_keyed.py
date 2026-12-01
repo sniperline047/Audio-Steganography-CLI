@@ -189,6 +189,58 @@ def test_a_file_too_short_for_a_message_is_not_read_even_with_a_salt(
 
 def test_reading_also_says_how_hard_the_message_was_to_correct(hidden: Path) -> None:
     sound = sound_in_memory(read_audio(str(hidden)))
-    message, strain = signal_keyed.read_message_strain(sound, b"sesame", SPREAD_SPECTRUM)
-    assert message == b"Secret"
+    message, strain, upside_down = signal_keyed.read_message(sound, b"sesame", SPREAD_SPECTRUM)
+    assert (message, upside_down) == (b"Secret", False)
     assert 0 <= strain <= 0.5
+
+
+def test_the_salt_and_the_message_are_read_from_the_sound_upside_down(
+    hidden: Path, turn_upside_down: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upside_down = turn_upside_down(hidden)
+    keys: list[bytes] = []
+    derive = crypto.derive_key
+
+    def counting(passphrase: bytes, salt: bytes) -> bytes:
+        keys.append(salt)
+        return derive(passphrase, salt)
+
+    monkeypatch.setattr(crypto, "derive_key", counting)
+    sound = sound_in_memory(read_audio(str(upside_down)))
+    message, _, turned = signal_keyed.read_message(sound, b"sesame", SPREAD_SPECTRUM)
+    assert (message, turned, len(keys)) == (b"Secret", True, 1)
+    assert decode(str(upside_down), SPREAD_SPECTRUM, passphrase="sesame") == "Secret"
+    assert detect_and_decode(str(upside_down), passphrase="sesame") == "Secret"
+    assert detect(str(upside_down)) is None
+    with pytest.raises(NoMessageError, match="with this passphrase"):
+        decode(str(upside_down), SPREAD_SPECTRUM, passphrase="open")
+
+
+def test_a_file_without_a_salt_either_way_up_has_no_message(
+    source: Path, turn_upside_down: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(passphrase: bytes, salt: bytes) -> bytes:
+        raise AssertionError("no key is needed")
+
+    monkeypatch.setattr(crypto, "derive_key", refuse)
+    with pytest.raises(NoMessageError, match="with this passphrase"):
+        decode(str(turn_upside_down(source)), SPREAD_SPECTRUM, passphrase="sesame")
+
+
+def test_a_salt_that_was_hard_to_correct_counts_toward_the_strain(hidden: Path, tmp_path: Path) -> None:
+    import numpy as np
+
+    from audiosteg.core.protection import FEWEST_PARITY, restore
+    from audiosteg.core.signal_file import read_hidden_bytes
+
+    audio = read_audio(str(hidden))
+    samples = np.frombuffer(bytes(audio.frames), dtype="<i2").copy()
+    for block in (0, 9, 18, 27):
+        samples[block * BLOCK : (block + 1) * BLOCK] *= -1
+    sound = sound_in_memory(audio._replace(frames=bytearray(samples.tobytes())))
+    keyed = SPREAD_SPECTRUM.with_pattern(b"")
+    salt = restore(read_hidden_bytes(sound, keyed, 0, keyed.prefix_size, False), FEWEST_PARITY)
+    assert salt is not None and salt.strain > 0
+    opened = signal_keyed.read_message(sound, b"sesame", SPREAD_SPECTRUM)
+    assert opened.message == b"Secret"
+    assert opened.strain >= salt.strain

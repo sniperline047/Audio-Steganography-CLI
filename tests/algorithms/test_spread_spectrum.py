@@ -114,6 +114,18 @@ def test_blocks_are_read_like_another_program_reads_them() -> None:
     assert SPREAD_SPECTRUM.read_bits(blocks) == independent_bits(samples, 12)
 
 
+def test_upside_down_sound_swaps_the_two_numbers_of_each_block() -> None:
+    import numpy as np
+
+    samples = independent_spread(noise(6 * BLOCK, seed=4, loudness=200), [1, 0, 0, 1, 1, 0], 0.02)
+    blocks = np.array(samples, dtype=np.float64).reshape(6, BLOCK)
+    assert SPREAD_SPECTRUM.reads_a_sign
+    assert (
+        SPREAD_SPECTRUM.find_signs(-blocks).tolist() == SPREAD_SPECTRUM.find_signs(blocks)[:, ::-1].tolist()
+    )
+    assert SPREAD_SPECTRUM.read_bits(-blocks) == [1 - bit for bit in SPREAD_SPECTRUM.read_bits(blocks)]
+
+
 def test_silence_carries_the_smallest_change(make_samples: Callable[..., Path], tmp_path: Path) -> None:
     source = make_samples("silence.wav", [0] * (52 * 8 * BLOCK))
     encode(str(source), str(tmp_path / "output.wav"), "Quiet", SPREAD_SPECTRUM)

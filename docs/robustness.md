@@ -37,7 +37,7 @@ Hidden bits changed: 52%
 
 A damaged or different message is never shown, because it could look right and be wrong.
 
-**Hidden bits changed** compares the bits where the message was hidden, before and after, without correcting any. About 50% is what random bits give: nothing is left. Much more than 50% means the bits were read the other way round. It is not shown for `lsb_keyed`, or for `spread_spectrum` with a passphrase, because only the passphrase says where their bits are.
+**Hidden bits changed** compares the bits where the message was hidden, before and after, without correcting any. About 50% is what random bits give: nothing is left. Much more than 50% means the bits were read the other way round. For `spread_spectrum` and `phase`, the bits are counted the way a reader reads them: as the sound is, or upside down if only that way finds the message. It is not shown for `lsb_keyed`, or for `spread_spectrum` with a passphrase, because only the passphrase says where their bits are.
 
 A message of `lsb_keyed`, or of `spread_spectrum` with a passphrase, cannot be detected, so without a passphrase `attack` says that it cannot check one, not that there is none. Add `-p` or `--passphrase_file` to check it; a wrong passphrase is an error, as with `reveal`. The note appears only where it fits: when no algorithm was named with `-a`, nothing was detected, and the sound is long enough for such a message. Without the `crypto` extra, it says how to install it instead. `-a` names the algorithm instead of detecting it.
 
@@ -74,7 +74,7 @@ A value without a unit uses the unit in the table. `noise:30` and `noise:30dB` a
 | `high_pass` | Hz (or kHz) | 200 | Weakens the frequencies below this one, like a small speaker |
 | `echo` | ms (or s) | 80 | Adds one copy of the sound at 30% of its level, this much later |
 | `reverb` | s (or ms) | 0.4 | Adds many random echoes that fade away over this time, like a room |
-| `invert` | none | | Turns the sound upside down: every sample `x` becomes `-x`, except the lowest, which has no opposite and becomes the highest. Ears cannot hear it |
+| `invert` | none | | Turns the sound upside down: every sample `x` becomes `-x`, except the lowest, which has no opposite and becomes the highest. Ears cannot hear it, though `compare` counts every sample as changed, because it compares numbers |
 | `dc` | % | 1 | Adds this share of the loudest sample to every sample, rounded: 1 for 8-bit sound, 328 for 16-bit, 83,886 for 24-bit |
 | `mono` | none | | Mixes the channels into one; the copy has one channel |
 | `mp3` | kbps | 128 | Saves the sound as an MP3 file at this constant bitrate (from 32 to 320) and reads it back as 16-bit samples, as a converter would. Needs the `formats` extra |
@@ -115,7 +115,7 @@ How they work: every sample becomes a number where 0 is silence, as on the [Algo
 | `high_pass:200Hz` | -- 50% | -- 51% | -- 51% | -- 50% | -- 50% | ok 1% | ok 1% | dmg 5% | -- | ok |
 | `echo:80ms` | ok 0% | ok 0% | ok 0% | ok 0% | ok 0% | -- 5% | ok 0% | dmg 5% | -- | ok |
 | `reverb:0.4s` | -- 51% | -- 51% | -- 52% | -- 51% | -- 53% | ok 2% | ok 1% | ok 2% | -- | ok |
-| `invert` | ok 0% | -- 24% | -- 47% | ok 0% | ok 0% | ok 0% | -- 100% | -- 100% | ok | -- |
+| `invert` | ok 0% | -- 24% | -- 47% | ok 0% | ok 0% | ok 0% | ok 0% | ok 0% | ok | ok |
 | `dc:+1%` | ok 0% | ok 0% | -- 25% | ok 0% | ok 0% | ok 0% | ok 1% | ok 0% | ok | ok |
 | `mp3:128kbps` | -- 49% | -- 48% | -- 49% | -- 49% | -- 50% | dmg 8% | ok 1% | ok 1% | -- | ok |
 | `mp3:64kbps` | -- 50% | -- 45% | -- 47% | -- 50% | -- 52% | -- 10% | ok 1% | ok 2% | -- | ok |
@@ -130,12 +130,12 @@ The same table on five made-up sounds, each 40 s of 16-bit mono at 44,100 Hz, an
 
 | Sound | `lsb` | `lsb_2` | `lsb_4` | `lsb_matching` | `lsb_parity` | `echo` | `spread_spectrum` | `phase` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `sample_long` | 4 | 3 | 2 | 4 | 4 | 12 | 13 | 11 |
-| speech | 4 | 3 | 2 | 4 | 4 | 12 | 13 | 8 |
-| music | 4 | 3 | 2 | 4 | 4 | 8 | 13 | 12 |
-| tone | 4 | 3 | 2 | 4 | 4 | 5 | 13 | 9 |
-| quiet | 4 | 3 | 2 | 4 | 4 | 13 | 11 | 12 |
-| white | 4 | 3 | 2 | 4 | 4 | 15 | 12 | 13 |
+| `sample_long` | 4 | 3 | 2 | 4 | 4 | 12 | 14 | 12 |
+| speech | 4 | 3 | 2 | 4 | 4 | 12 | 14 | 9 |
+| music | 4 | 3 | 2 | 4 | 4 | 8 | 14 | 13 |
+| tone | 4 | 3 | 2 | 4 | 4 | 5 | 14 | 10 |
+| quiet | 4 | 3 | 2 | 4 | 4 | 13 | 12 | 13 |
+| white | 4 | 3 | 2 | 4 | 4 | 15 | 13 | 14 |
 
 The `lsb` family gives the same answer for every sound, and those few survivals are not strength (see below). For the three that hide in the sound, each cell says `echo` / `spread_spectrum` / `phase`:
 
@@ -157,7 +157,7 @@ The `lsb` family gives the same answer for every sound, and those few survivals 
 | `high_pass:200Hz` | ok / ok / dmg | ok / ok / -- | ok / ok / dmg | dmg / ok / -- | ok / ok / ok | ok / ok / ok |
 | `echo:80ms` | -- / ok / dmg | ok / ok / dmg | -- / ok / ok | -- / ok / -- | ok / ok / ok | ok / ok / ok |
 | `reverb:0.4s` | ok / ok / ok | ok / ok / -- | -- / ok / ok | -- / ok / -- | ok / ok / ok | ok / ok / ok |
-| `invert` | ok / -- / -- | ok / -- / -- | ok / -- / -- | ok / -- / -- | ok / -- / -- | ok / -- / -- |
+| `invert` | ok / ok / ok | ok / ok / ok | ok / ok / ok | ok / ok / ok | ok / ok / ok | ok / ok / ok |
 | `dc:+1%` | ok / ok / ok | ok / ok / ok | ok / ok / ok | ok / ok / ok | ok / ok / ok | ok / ok / ok |
 
 The whole table for `sample_long` takes a few seconds; with a passphrase longer, because each keyed message needs its key made with scrypt.
@@ -175,7 +175,7 @@ The whole table for `sample_long` takes a few seconds; with a passphrase longer,
 **The sound methods survive much more, and differently for each sound.** `echo` and `spread_spectrum` spread each bit over a block of 1,024 frames, and `phase` over 256, and all three read it back with error correction, so a little noise or rounding averages away. On these sounds they survived 5 to 15 of the 18 attacks exactly:
 
 - Volume (`gain`), `dc`, `bits:12`, and `resample:48000Hz` were survived by all three on almost every sound.
-- `spread_spectrum` varies least from sound to sound (11 to 13), but it is lost to every low-pass filter here, even at 8 kHz. It also failed `bits:8` on the quiet sound, where the rounding is as loud as its pattern. At half the rate, it loses the top half of its pattern but usually reads the bottom half; on the quiet sound and on white noise, that was not enough.
+- `spread_spectrum` varies least from sound to sound (12 to 14), but it is lost to every low-pass filter here, even at 8 kHz. It also failed `bits:8` on the quiet sound, where the rounding is as loud as its pattern. At half the rate, it loses the top half of its pattern but usually reads the bottom half; on the quiet sound and on white noise, that was not enough.
 - `phase` uses only 2,756 to 5,340 Hz at 44,100 Hz. Half the rate keeps that band, so it survived on every sound. Every low-pass filter here broke it, and `high_pass:200Hz` damaged or lost it on 4 of the 6 sounds. An added echo or reverb can turn its pitches too.
 - `echo` varies most: 5 of 18 on the steady tone, 15 on white noise. It reads echoes, so `echo:80ms` and `reverb` confuse it on some sounds, and it failed half the rate on every sound. On the tone, noise, a quieter copy, or fewer bits were enough. It is the one that most often survives a low-pass filter (5 of 12 here, and damaged in 2 more): an echo changes every frequency, so the ones below the cutoff still carry it, and echo hiding reads the delay, not the phase of each pitch.
 
@@ -183,7 +183,7 @@ The whole table for `sample_long` takes a few seconds; with a passphrase longer,
 
 **A cut at the start or a shift almost always loses the message.** No algorithm searches for where its message starts: they all count from the first frame. Removing 0.5 s, or adding 10 ms of silence, moves every bit, and in the tables every message is lost, except that `echo` still finds the start of its message, damaged, on two sounds. `echo` is the exception that can survive: its blocks are 1,024 frames wide, and reading an echo needs only most of each block, so a cut or a shift much shorter than a block can leave it readable. In a separate check, `echo` read the oath exactly after a cut of 1 or 5 ms and a shift of 1 ms on the quiet, white, and music sounds, while `spread_spectrum` and `phase` lost it every time. Searching for the start would be a bigger project.
 
-**`invert` is a weakness of `spread_spectrum` and `phase`.** Both read a bit as the sign of a sum: `spread_spectrum` how well a block matches its pattern of +1 and -1, and `phase` which way some pitches are turned. Turning the sound upside down flips that sign in every block, so every bit is read the other way round (100% of the bits changed), including the marker, and nothing is found. Ears cannot hear the difference, and some editors invert a channel by accident. `echo` and the `lsb` family do not care. A reader could try both signs; this one does not.
+**`invert` is read both ways by `spread_spectrum` and `phase`.** Both read a bit as the sign of a sum: `spread_spectrum` how well a block matches its pattern of +1 and -1, and `phase` which way some pitches are turned. Turning the sound upside down flips that sign in every block, so every bit is read the other way round, including the marker. Ears cannot hear the difference, and some editors invert a channel by accident. So when the header cannot be found as the sound is, a reader reads the same blocks the other way round, without measuring them again, and keeps that way for the whole message if it gives a header; with a passphrase, the salt decides the way. The marker, the error correction, and the checksum or the encryption check it as before, so a file without a message is still a file without one. `reveal` says when it read the sound upside down. On every sound here, the message came back exactly, with 0% of the bits changed. `echo` and the `lsb` family do not care which way up the sound is.
 
 **A wrong message is never shown, and none was ever read.** No cell in any table here is `WRONG`: every message was read exactly, recognized as damaged, or not found. The checksum and the error correction catch the changes, and `attack` never shows the text of a damaged message.
 
@@ -208,4 +208,4 @@ A different encoder, or a different bitrate mode such as VBR, can give different
 
 ## Output for programs
 
-With `--json`, a copy gives `mode` (`file`), `input` and `output` (both absolute), `attacks`, `seed`, `algorithm` (or `null` if no message was found before), `encrypted` (`null` if only the passphrase could tell), `only_with_passphrase` (with `unknown`, the algorithm that cannot look without its passphrase, else `null`), `outcome` (`exact`, `damaged`, `wrong`, `not_found`, `unchecked`, `unknown`, or `null`), and `wrong_bits` (from 0 to 1, or `null`). A table gives `mode` (`table`), `cover`, `message_length`, `seed`, `columns` (a list of `algorithm`, `passphrase`, and `problem`, or `null`), `rows` (a list of `attack`, `problem`, and `results`: one item for each column, `null` or `outcome` and `wrong_bits`), and `left_out` (the rows left out without the `formats` extra: `flac`, `aiff`, and `mp3`). No field ever holds the message.
+With `--json`, a copy gives `mode` (`file`), `input` and `output` (both absolute), `attacks`, `seed`, `algorithm` (or `null` if no message was found before), `encrypted` (`null` if only the passphrase could tell), `only_with_passphrase` (with `unknown`, the algorithm that cannot look without its passphrase, else `null`), `outcome` (`exact`, `damaged`, `wrong`, `not_found`, `unchecked`, `unknown`, or `null`), `wrong_bits` (from 0 to 1, or `null`), and `upside_down` (`true` if the copy was read upside down). A table gives `mode` (`table`), `cover`, `message_length`, `seed`, `columns` (a list of `algorithm`, `passphrase`, and `problem`, or `null`), `rows` (a list of `attack`, `problem`, and `results`: one item for each column, `null` or `outcome` and `wrong_bits`), and `left_out` (the rows left out without the `formats` extra: `flac`, `aiff`, and `mp3`). No field ever holds the message.

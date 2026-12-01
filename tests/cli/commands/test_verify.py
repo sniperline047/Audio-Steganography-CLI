@@ -11,6 +11,7 @@ from conftest import ALL, EVERY_KEY, needed_passphrase, noise_for
 
 from audiosteg import encode
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.cli.views import UPSIDE_DOWN
 
 
 @pytest.mark.parametrize("key", EVERY_KEY)
@@ -52,6 +53,7 @@ def test_a_difference_is_reported_and_fails(run: Any, make_wav: Callable[..., Pa
         "file": str(output),
         "algorithm": "lsb",
         "encrypted": False,
+        "upside_down": False,
         "exact_match": False,
         "percentage": 62.5,
         "expected_length": 8,
@@ -125,3 +127,16 @@ def test_a_file_without_a_message_is_an_error_not_a_score(run: Any, make_wav: Ca
     result = run("verify", make_wav(frames=b"\xff" * 200), "-m", "")
     assert (result.code, result.output) == (1, "")
     assert "No hidden message" in result.errors
+
+
+@pytest.mark.needs_signal
+def test_a_message_read_from_sound_upside_down_says_so(
+    run: Any, make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
+) -> None:
+    encode(str(make_wav(frames=noise_for("phase"))), str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"])
+    upside_down = turn_upside_down(tmp_path / "map.wav")
+    result = run("verify", upside_down, "-m", "map")
+    assert result.code == 0
+    assert result.errors == f"{UPSIDE_DOWN}\n"
+    assert json.loads(run("verify", upside_down, "-m", "map", "--json").output)["upside_down"] is True
+    assert run("verify", tmp_path / "map.wav", "-m", "map").errors == ""

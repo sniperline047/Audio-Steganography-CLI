@@ -39,6 +39,8 @@ class PhaseCoding(SignalAlgorithm):
     bins: int = BINS
     fade_frames: int = FADE_FRAMES
 
+    reads_a_sign = True
+
     @property
     def used(self) -> slice:
         """Return the frequencies that carry the bit."""

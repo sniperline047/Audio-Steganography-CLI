@@ -7,6 +7,7 @@ from audiosteg.core.crypto import passphrase_to_bytes
 from audiosteg.core.header import Header
 from audiosteg.core.signal_algorithm import SignalAlgorithm, has_numpy
 from audiosteg.core.signal_file import old_message_error
+from audiosteg.core.stego_file import Revealed
 from audiosteg.core.wav_io import AudioData
 from audiosteg.errors import NoMessageError
 
@@ -48,7 +49,7 @@ def passphrase_only_here() -> tuple[str, ...]:
     return tuple(key for key in PASSPHRASE_ONLY if can_search(ALGORITHMS[key]))
 
 
-def decode_with_passphrase(path: str, passphrase: str) -> tuple[str, str]:
+def reveal_with_passphrase(path: str, passphrase: str) -> tuple[str, Revealed]:
     """
     Look for a message that only a passphrase finds, with every algorithm that hides one in turn.
 
@@ -57,10 +58,29 @@ def decode_with_passphrase(path: str, passphrase: str) -> tuple[str, str]:
     error = NoMessageError("No hidden message was found.")
     for key in passphrase_only_here():
         try:
-            return key, stego_file.decode(path, ALGORITHMS[key], passphrase=passphrase)
+            return key, stego_file.reveal(path, ALGORITHMS[key], passphrase=passphrase)
         except NoMessageError as missing:
             error = missing
     raise error
+
+
+def reveal(
+    path: str,
+    algorithm: Algorithm | SignalAlgorithm | None = None,
+    *,
+    passphrase: str | None = None,
+) -> Revealed:
+    """Do what decode does, and also say whether the message was read from the sound upside down."""
+    if passphrase is not None:
+        passphrase_to_bytes(passphrase)
+    if algorithm is None:
+        detected = detect(path)
+        if detected is None and passphrase is not None:
+            return reveal_with_passphrase(path, passphrase)[1]
+        if detected is None:
+            raise NoMessageError("No hidden message was found.")
+        algorithm = detected[0]
+    return stego_file.reveal(path, algorithm, passphrase=passphrase)
 
 
 def decode(
@@ -72,6 +92,8 @@ def decode(
     """
     Read a hidden message from a WAV file.
 
+    A message of SPREAD_SPECTRUM or PHASE is also read from the sound turned upside down.
+
     :param path: Path to the encoded audio file
     :param algorithm: The algorithm that hid the message, or None to detect it
     :param passphrase: The passphrase of an encrypted message. It is refused if the message
@@ -79,16 +101,7 @@ def decode(
         messages only a passphrase finds: LSB_KEYED, and SPREAD_SPECTRUM if NumPy is installed.
     :return: The hidden message
     """
-    if passphrase is not None:
-        passphrase_to_bytes(passphrase)
-    if algorithm is None:
-        detected = detect(path)
-        if detected is None and passphrase is not None:
-            return decode_with_passphrase(path, passphrase)[1]
-        if detected is None:
-            raise NoMessageError("No hidden message was found.")
-        algorithm = detected[0]
-    return stego_file.decode(path, algorithm, passphrase=passphrase)
+    return reveal(path, algorithm, passphrase=passphrase).message
 
 
 def refuse_detectable(audio: AudioData) -> None:

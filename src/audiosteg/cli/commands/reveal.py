@@ -4,12 +4,12 @@ import argparse
 from dataclasses import dataclass
 
 from audiosteg.algorithms.detection import (
-    decode,
-    decode_with_passphrase,
     detect,
     passphrase_only_here,
+    reveal_with_passphrase,
     undetectable_here,
 )
+from audiosteg.algorithms.detection import reveal as reveal_message
 from audiosteg.algorithms.registry import ALGORITHMS, reading_key
 from audiosteg.cli.errors import NO_MESSAGE_HINT
 from audiosteg.cli.options import add_reading_options, file_path, passphrase_source
@@ -101,10 +101,12 @@ def read_message(hidden: HiddenMessage, passphrase: str | None) -> RevealResult:
     if hidden.algorithm is None:
         if passphrase is None:
             raise NoMessageError("No hidden message was found.")
-        key, message = decode_with_passphrase(hidden.file, passphrase)
-        return RevealResult(hidden.file, key, True, message)
-    message = decode(hidden.file, ALGORITHMS[hidden.algorithm], passphrase=passphrase)
-    return RevealResult(hidden.file, hidden.algorithm, passphrase is not None, message)
+        key, revealed = reveal_with_passphrase(hidden.file, passphrase)
+        return RevealResult(hidden.file, key, True, revealed.message, revealed.upside_down)
+    revealed = reveal_message(hidden.file, ALGORITHMS[hidden.algorithm], passphrase=passphrase)
+    return RevealResult(
+        hidden.file, hidden.algorithm, passphrase is not None, revealed.message, revealed.upside_down
+    )
 
 
 def add_keyed_hint(error: Exception, hidden: HiddenMessage) -> None:

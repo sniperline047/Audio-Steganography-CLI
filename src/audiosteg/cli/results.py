@@ -25,12 +25,17 @@ class HideResult:
 
 @dataclass(frozen=True)
 class RevealResult:
-    """A message was found."""
+    """
+    A message was found.
+
+    :param upside_down: Whether it was read from the sound turned upside down
+    """
 
     file: str
     algorithm: str
     encrypted: bool
     message: str = field(repr=False)
+    upside_down: bool = False
 
 
 @dataclass(frozen=True)

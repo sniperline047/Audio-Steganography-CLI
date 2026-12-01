@@ -125,6 +125,14 @@ def test_blocks_are_read_like_another_program_reads_them() -> None:
     assert PHASE.find_signs(np.zeros((0, BLOCK))).shape == (0, 2)
 
 
+def test_upside_down_sound_swaps_the_two_numbers_of_each_block() -> None:
+    import numpy as np
+
+    blocks = np.array(noise(6 * BLOCK, seed=4, loudness=200), dtype=np.float64).reshape(6, BLOCK)
+    assert PHASE.reads_a_sign
+    assert PHASE.find_signs(-blocks).tolist() == PHASE.find_signs(blocks)[:, ::-1].tolist()
+
+
 def test_a_change_turns_each_phase_only_to_its_limit_and_keeps_every_size() -> None:
     import numpy as np
 

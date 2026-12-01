@@ -68,6 +68,7 @@ def test_invert_keeps_an_lsb_message(run: Any, hidden: Path, tmp_path: Path) -> 
         "outcome": "exact",
         "wrong_bits": 0.0,
         "only_with_passphrase": None,
+        "upside_down": False,
     }
 
 
@@ -182,7 +183,9 @@ def test_a_message_that_was_damaged_before_is_only_looked_for(
 def test_the_sound_methods_are_checked_too(run: Any, tmp_path: Path) -> None:
     encode(attack.find_input(LONG_WORD), str(tmp_path / "long.wav"), OATH, ALGORITHMS["phase"])
     flipped = json.loads(run("attack", "long.wav", "--with", "invert", "--json").output)
-    assert (flipped["algorithm"], flipped["outcome"], flipped["wrong_bits"]) == ("phase", "not_found", 1.0)
+    assert (flipped["algorithm"], flipped["outcome"], flipped["wrong_bits"]) == ("phase", "exact", 0.0)
+    cut = json.loads(run("attack", "long.wav", "--with", "cut_start", "--force", "--json").output)
+    assert (cut["outcome"], cut["wrong_bits"] > 0.3) == ("not_found", True)
     quieter = json.loads(
         run("attack", "long.wav", "-a", "phase", "--with", "gain", "--force", "--json").output
     )
@@ -211,7 +214,7 @@ def test_a_spread_spectrum_message_with_a_passphrase(run: Any, tmp_path: Path) -
     shown = run(
         "attack", "long.wav", "--with", "invert", "--passphrase_file", "key.txt", "--force", "--plain"
     )
-    assert "Message before: spread_spectrum, encrypted\nMessage after: not found\n" in shown.output
+    assert "Message before: spread_spectrum, encrypted\nMessage after: read exactly" in shown.output
     named = run(
         "attack",
         "long.wav",
@@ -483,3 +486,17 @@ def test_mp3_on_a_sound_that_no_mp3_can_hold_is_not_a_question_of_the_value(
     assert "Choose another value" not in result.errors
     low = run("attack", "wide.wav", "--with", "mp3:128.5kbps")
     assert (low.code, "needs a whole number" in low.errors) == (2, True)
+
+
+@pytest.mark.needs_signal
+def test_a_copy_read_upside_down_says_so(run: Any, tmp_path: Path) -> None:
+    from audiosteg.cli.views import UPSIDE_DOWN
+
+    encode(attack.find_input(LONG_WORD), str(tmp_path / "long.wav"), OATH, ALGORITHMS["phase"])
+    shown = run("attack", "long.wav", "--with", "invert", "--plain")
+    assert "Message after: read exactly, the same as before\nHidden bits changed: 0%\n" in shown.output
+    assert f"{UPSIDE_DOWN}\n" in shown.errors
+    as_json = json.loads(run("attack", "long.wav", "--with", "invert", "--force", "--json").output)
+    assert as_json["upside_down"] is True
+    quieter = run("attack", "long.wav", "--with", "gain", "--force", "--plain")
+    assert UPSIDE_DOWN not in quieter.errors

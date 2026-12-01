@@ -336,7 +336,7 @@ Hidden in the sound  echo    spread_spectrum  phase
 noise:20dB           -- 10%  ok 1%            ok 3%
 gain:-6dB            ok 0%   ok 0%            ok 0%
 low_pass:4000Hz      -- 4%   -- 61%           -- 81%
-invert               ok 0%   -- 100%          -- 100%
+invert               ok 0%   ok 0%            ok 0%
 ```
 
 The honest scorecard, measured on six sounds:
@@ -344,7 +344,7 @@ The honest scorecard, measured on six sounds:
 - The `lsb` family survives almost nothing: 2 to 4 of 18 spells. Noise, any change of volume, resampling, filters, and reverb all wipe it. It survives `invert` and an even `dc` offset, and a cut at the end or an 80 ms echo only by luck, because a short message sits in the first few milliseconds.
 - `echo`, `spread_spectrum`, and `phase` survive 5 to 15 of 18, depending on the sound. A real low-pass filter, like an old telephone, breaks `spread_spectrum` and `phase` even at 8 kHz: it delays and turns each pitch a little, which to them is like a tiny shift. `echo` survives it more often.
 - A cut at the start or a little added silence almost always wipes the map: no algorithm searches for where its message starts. Only `echo` may survive a cut or a shift of a few milliseconds, much shorter than its blocks.
-- `invert` is a weak spot of `spread_spectrum` and `phase`: they read every bit the wrong way round (100% wrong), so the map vanishes, though ears hear no difference.
+- `invert` turns the sound upside down, which ears cannot hear. `spread_spectrum` and `phase` read every bit the wrong way round at first, so when they find nothing, they read the sound the other way round, and the map comes back exactly. `reveal` and `verify` say when that happened.
 - A damaged map is never read out as the wrong words: checksums and error correction catch it.
 
 - `--with mp3:128kbps` turns a copy into an MP3 file and back. Every `lsb` map is gone; `phase` and `spread_spectrum` maps came back exactly on all six sounds measured, down to 96 kbps.

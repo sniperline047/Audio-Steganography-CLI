@@ -16,6 +16,7 @@ The first tagged release, after the 2019 college project, rebuilt as the install
 - `attack`, which damages a copy on purpose and checks whether the message survives, and [What can the map survive?](docs/robustness.md) with the measured results.
 - FLAC, AIFF, and MP3 files as input, and FLAC and AIFF as output, with the `[formats]` extra.
 - MP3 output for `phase`, `spread_spectrum`, and `echo`: `hide` reads the message back from the encoded MP3 before saving it.
+- `spread_spectrum` and `phase` messages are also read from sound that was turned upside down (the `invert` attack), with or without a passphrase. `reveal` and `verify` say so, and `--json` gives `upside_down`.
 - `explain` breaks its sentences to fit the terminal.
 - Tests on Linux, Windows, and macOS with Python 3.11 to 3.15, and documentation in `docs/`.
 

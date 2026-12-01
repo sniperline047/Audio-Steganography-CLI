@@ -99,11 +99,22 @@ class SurvivalTable:
     skipped: tuple[str, ...]
 
 
+def read_upside_down(sound: signal_file.Sound, algorithm: SignalAlgorithm) -> bool:
+    """Say whether a reader would read the sound upside down, because only that way finds a header."""
+    try:
+        found = signal_file.find_header(sound, algorithm)
+    except StegoError:
+        return False
+    return found is not None and found.upside_down
+
+
 def carrier_bits(
     path: str, algorithm: Algorithm | SignalAlgorithm, container_size: int
 ) -> tuple[list[int], int]:
     """
     Read the bits where an algorithm keeps a container of this size, without correcting any.
+
+    They are read the way up that a reader would use.
 
     :return: The bits that were found, and how many there should be
     """
@@ -111,7 +122,8 @@ def carrier_bits(
         if isinstance(algorithm, SignalAlgorithm):
             size = protected_size(algorithm.stored_size(container_size))
             sound = signal_file.sound_in_file(audio, path)
-            data = signal_file.read_hidden_bytes(sound, algorithm, algorithm.prefix_size, size)
+            upside_down = read_upside_down(sound, algorithm)
+            data = signal_file.read_hidden_bytes(sound, algorithm, algorithm.prefix_size, size, upside_down)
         else:
             size = container_size
             data = stego_file.read_hidden_bytes(audio, algorithm, size)

@@ -435,3 +435,65 @@ def test_an_older_message_that_is_damaged_also_counts(monkeypatch: pytest.Monkey
         signal_file.refuse_old_message(audio, SPREAD_SPECTRUM.earlier)
     assert "Echo (1 bit per 1,024 frames)" in str(caught.value)
     assert signal_file.find_old_message(audio, (LSB, LSB_2)) is None
+
+
+def test_only_algorithms_that_read_a_sign_try_the_sound_upside_down() -> None:
+    from audiosteg.algorithms.phase import PHASE
+    from audiosteg.algorithms.spread_spectrum import SPREAD_SPECTRUM
+
+    assert signal_file.ways_up(ECHO, None) == (False,)
+    assert signal_file.ways_up(SPREAD_SPECTRUM, None) == signal_file.ways_up(PHASE, None) == (False, True)
+    assert signal_file.ways_up(PHASE, True) == (True,)
+    assert signal_file.ways_up(ECHO, False) == (False,)
+
+
+@pytest.mark.parametrize("key", ["spread_spectrum", "phase"])
+def test_a_message_is_read_from_the_sound_upside_down(
+    make_samples: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path, key: str
+) -> None:
+    from audiosteg.algorithms.registry import ALGORITHMS
+    from audiosteg.core.wav_io import read_audio
+
+    algorithm = ALGORITHMS[key]
+    output = tmp_path / "output.wav"
+    encode(
+        str(make_samples("input.wav", noise(SMALLEST + 24 * 8 * BLOCK, 16))), str(output), "Héllo", algorithm
+    )
+    upside_down = turn_upside_down(output)
+    as_it_is = find_header(sound_in_memory(read_audio(str(output))), algorithm)  # type: ignore[arg-type]
+    turned = find_header(sound_in_memory(read_audio(str(upside_down))), algorithm)  # type: ignore[arg-type]
+    assert as_it_is is not None and turned is not None
+    assert (as_it_is.header, as_it_is.upside_down) == (turned.header, False)
+    assert turned.upside_down
+    assert decode(str(upside_down), algorithm) == decode(str(upside_down)) == "Héllo"
+    assert find_header(sound_in_memory(read_audio(str(upside_down))), algorithm, False) is None  # type: ignore[arg-type]
+
+
+def test_echo_is_not_read_upside_down(
+    make_samples: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
+) -> None:
+    from audiosteg.core.wav_io import read_audio
+
+    output = tmp_path / "output.wav"
+    encode(str(make_samples("input.wav", noise(SMALLEST + 16 * 8 * BLOCK, 16))), str(output), "Hi", ECHO)
+    found = find_header(sound_in_memory(read_audio(str(turn_upside_down(output)))), ECHO)
+    assert found is not None and not found.upside_down
+
+
+@pytest.mark.parametrize("key", ["spread_spectrum", "phase"])
+def test_the_header_is_measured_once_for_both_ways_up(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    from audiosteg.algorithms.registry import ALGORITHMS
+    from audiosteg.core.protection import PROTECTED_HEADER_SIZE
+
+    algorithm = ALGORITHMS[key]
+    measured: list[int] = []
+    original = type(algorithm).find_signs
+
+    def counting(self: Any, blocks: Any, first_block: int = 0) -> Any:
+        measured.append(len(blocks))
+        return original(self, blocks, first_block)
+
+    monkeypatch.setattr(type(algorithm), "find_signs", counting)
+    audio = AudioData(1, 2, 8000, bytearray(pack(noise(SMALLEST, 16), 16)))
+    assert find_header(sound_in_memory(audio), algorithm) is None  # type: ignore[arg-type]
+    assert sum(measured) == PROTECTED_HEADER_SIZE * 8

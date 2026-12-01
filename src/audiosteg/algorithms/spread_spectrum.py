@@ -51,6 +51,7 @@ class SpreadSpectrum(SignalAlgorithm):
     public_blocks: int = 0
 
     pattern_from_passphrase = True
+    reads_a_sign = True
 
     @property
     def keyed_layout(self) -> bool:
