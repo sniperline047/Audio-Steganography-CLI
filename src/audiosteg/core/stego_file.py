@@ -430,24 +430,31 @@ def read_hidden_bytes(audio: wave.Wave_read, algorithm: Algorithm, size: int) ->
     return bits_to_bytes(extract_groups(sample_bytes[::sample_width], algorithm))
 
 
-def find_header(audio: wave.Wave_read, path: str, algorithm: Algorithm | SignalAlgorithm) -> Header | None:
+def find_header(
+    audio: wave.Wave_read, path: str, algorithm: Algorithm | SignalAlgorithm
+) -> signal_file.FoundHeader | None:
     """Read the container header, and refuse a length that does not fit in the audio."""
     if isinstance(algorithm, SignalAlgorithm):
-        found = signal_file.find_header(signal_file.sound_in_file(audio, path), algorithm)
-        return None if found is None else found[0]
+        return signal_file.find_header(signal_file.sound_in_file(audio, path), algorithm)
     header = parse_header(read_hidden_bytes(audio, algorithm, HEADER_SIZE))
     if header is None:
         return None
     samples = count_sample_bytes(audio, path) // audio.getsampwidth()
     if header.container_size > algorithm.count_bytes(samples):
         raise DamagedMessageError("The hidden message is damaged: it is longer than the audio file.")
-    return header
+    return signal_file.FoundHeader(header, 0.0)
+
+
+def read_found_header(path: str, algorithm: Algorithm | SignalAlgorithm) -> signal_file.FoundHeader | None:
+    """Return the header of a hidden message and how it was read, or None if this algorithm finds none."""
+    with open_audio(path) as audio:
+        return find_header(audio, path, algorithm)
 
 
 def read_header(path: str, algorithm: Algorithm | SignalAlgorithm) -> Header | None:
     """Return the header of a hidden message, or None if this algorithm finds no message."""
-    with open_audio(path) as audio:
-        return find_header(audio, path, algorithm)
+    found = read_found_header(path, algorithm)
+    return None if found is None else found.header
 
 
 class Revealed(NamedTuple):
@@ -497,9 +504,10 @@ def reveal(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str
         if algorithm.keyed and passphrase_bytes is not None:
             samples = count_sample_bytes(audio, path) // audio.getsampwidth()
             return Revealed(bytes_to_message(keyed.read_message(audio, samples, passphrase_bytes, algorithm)))
-        header = find_header(audio, path, algorithm)
-        if header is None:
+        found = find_header(audio, path, algorithm)
+        if found is None:
             raise NoMessageError(NO_MESSAGE)
+        header = found.header
         check_passphrase_use(header, passphrase)
         container = read_hidden_bytes(audio, algorithm, header.container_size)
     if len(container) < header.container_size:

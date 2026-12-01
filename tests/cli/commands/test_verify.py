@@ -11,6 +11,7 @@ from conftest import ALL, EVERY_KEY, needed_passphrase, noise_for
 
 from audiosteg import encode
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.cli.views import UPSIDE_DOWN
 
 
 @pytest.mark.parametrize("key", EVERY_KEY)
@@ -132,8 +133,6 @@ def test_a_file_without_a_message_is_an_error_not_a_score(run: Any, make_wav: Ca
 def test_a_message_read_from_sound_upside_down_says_so(
     run: Any, make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
 ) -> None:
-    from audiosteg.cli.views import UPSIDE_DOWN
-
     encode(str(make_wav(frames=noise_for("phase"))), str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"])
     upside_down = turn_upside_down(tmp_path / "map.wav")
     result = run("verify", upside_down, "-m", "map")

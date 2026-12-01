@@ -176,3 +176,17 @@ def test_a_file_of_another_format_is_decoded_once(
     path = str(make_sound("a.flac", bytes(16000), sample_width=2))
     inspect(path)
     assert count_decodes == [path]
+
+
+@pytest.mark.needs_signal
+def test_a_message_in_sound_upside_down_is_described_so(
+    make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
+) -> None:
+    from conftest import noise_for
+
+    from audiosteg import encode
+
+    encode(str(make_wav(frames=noise_for("phase"))), str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"])
+    assert inspect(str(tmp_path / "map.wav")).messages == (FoundMessage("phase", False, 3),)
+    upside_down = str(turn_upside_down(tmp_path / "map.wav"))
+    assert inspect(upside_down).messages == (FoundMessage("phase", False, 3, upside_down=True),)

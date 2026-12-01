@@ -19,7 +19,8 @@ def describe_message(message: FoundMessage) -> str:
     if message.size is None:
         raise ValueError("A message without a problem needs a size.")
     protection = "encrypted" if message.encrypted else "not encrypted"
-    return f"{message.algorithm}, {protection}, {count_word(message.size, 'byte')}"
+    upside_down = ", read from the sound upside down" if message.upside_down else ""
+    return f"{message.algorithm}, {protection}, {count_word(message.size, 'byte')}{upside_down}"
 
 
 def describe_estimate(capacity: Capacity) -> str:

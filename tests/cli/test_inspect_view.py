@@ -62,6 +62,10 @@ def test_the_channels(run: Any, make_wav: Callable[..., Path], channels: int, sh
         (FoundMessage("lsb_2", True, 1234), "lsb_2, encrypted, 1,234 bytes"),
         (FoundMessage("lsb", False, 0), "lsb, not encrypted, 0 bytes"),
         (FoundMessage("lsb", problem="It is damaged."), "lsb, cannot be used. It is damaged."),
+        (
+            FoundMessage("phase", False, 3, upside_down=True),
+            "phase, not encrypted, 3 bytes, read from the sound upside down",
+        ),
     ],
 )
 def test_a_message_in_one_line(message: FoundMessage, shown: str) -> None:
@@ -175,7 +179,9 @@ def test_json(run: Any, make_wav: Callable[..., Path], embed: Callable[..., byte
                 "empty_only": False,
             },
         ],
-        "messages": [{"algorithm": "lsb_2", "encrypted": False, "size": 6, "problem": None}],
+        "messages": [
+            {"algorithm": "lsb_2", "encrypted": False, "size": 6, "problem": None, "upside_down": False}
+        ],
         "not_checked": [],
     }
 
@@ -256,3 +262,20 @@ def test_a_name_cannot_control_the_terminal(
     for unsafe in ("\x1b[2J", "\x1b]", "\x07", "‮"):
         assert unsafe not in result.seen
     assert json.loads(run("inspect", name, "--json").output)["file"] == name
+
+
+@pytest.mark.needs_signal
+def test_a_message_in_sound_upside_down_says_so(
+    run: Any, make_wav: Callable[..., Path], turn_upside_down: Callable[..., Path], tmp_path: Path
+) -> None:
+    from conftest import noise_for
+
+    from audiosteg import encode
+    from audiosteg.algorithms.registry import ALGORITHMS
+
+    encode(str(make_wav(frames=noise_for("phase"))), str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"])
+    upside_down = turn_upside_down(tmp_path / "map.wav")
+    shown = run("inspect", upside_down, "--plain")
+    assert "Hidden message: phase, not encrypted, 3 bytes, read from the sound upside down\n" in shown.output
+    (message,) = json.loads(run("inspect", upside_down, "--json").output)["messages"]
+    assert (message["algorithm"], message["upside_down"]) == ("phase", True)

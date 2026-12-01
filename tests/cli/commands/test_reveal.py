@@ -371,7 +371,9 @@ def test_lsb_matching_is_reported_as_lsb(run: Any, make_wav: Callable[..., Path]
         fields = json.loads(run("reveal", output, *words, "--json").output)
         assert (fields["algorithm"], fields["message"]) == ("lsb", "hidden")
     found = json.loads(run("inspect", output, "--json").output)["messages"]
-    assert found == [{"algorithm": "lsb", "encrypted": False, "size": 6, "problem": None}]
+    assert found == [
+        {"algorithm": "lsb", "encrypted": False, "size": 6, "problem": None, "upside_down": False}
+    ]
 
 
 @pytest.mark.needs_crypto

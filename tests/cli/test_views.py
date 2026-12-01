@@ -14,8 +14,8 @@ from audiosteg import encode
 from audiosteg.algorithms.lsb import LSB
 from audiosteg.cli import views
 from audiosteg.cli.accuracy import compare_messages
-from audiosteg.cli.results import HideResult, RevealResult
-from audiosteg.cli.views import View, clean_for_json, display_path, format_percentage, wrap_prose
+from audiosteg.cli.results import HideResult, RevealResult, VerifyResult
+from audiosteg.cli.views import UPSIDE_DOWN, View, clean_for_json, display_path, format_percentage, wrap_prose
 
 INJECTION = "[red]x[/red]:smile:[link=http://a]\x1b[2J\x1b]0;t\x07\x9b1m\u202egpj\u2066\r\n\u200b"
 SHOWN = "[red]x[/red]:smile:[link=http://a]\\x1b[2J\\x1b]0;t\\x07\\x9b1m\\u202egpj\\u2066\\r\\n\\u200b"
@@ -293,3 +293,18 @@ def test_only_a_missing_library_is_wrapped(run: Any) -> None:
     first = result.errors.splitlines()[0]
     assert first.startswith("Error: ") and name in first
     assert len(first) > 20
+
+
+@pytest.mark.parametrize("upside_down", [False, True])
+def test_a_message_read_upside_down_has_a_note_before_the_protection(upside_down: bool) -> None:
+    output, errors = io.TextIOWrapper(io.BytesIO(), "utf-8"), io.StringIO()
+    revealed = RevealResult("a.wav", "phase", False, "map", upside_down)
+    View(output, errors).show_reveal(revealed)
+    note = f"{UPSIDE_DOWN}\n" if upside_down else ""
+    assert (output.buffer.getvalue(), errors.getvalue()) == (b"map", f"{note}{views.NOT_ENCRYPTED}\n")
+    errors = io.StringIO()
+    View(io.StringIO(), errors).show_verify(VerifyResult(revealed, compare_messages("map", "map")))
+    assert errors.getvalue() == note
+    as_json = io.StringIO()
+    View(as_json, io.StringIO(), as_json=True).show_reveal(revealed)
+    assert json.loads(as_json.getvalue())["upside_down"] is upside_down

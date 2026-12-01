@@ -9,7 +9,7 @@ from audiosteg.analysis.samples import BLOCK_BYTES, SampleFormat, is_complete, r
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.audio_format import WAV, describe_name
 from audiosteg.core.signal_algorithm import SignalAlgorithm
-from audiosteg.core.stego_file import count_message_bytes, message_fits, read_header
+from audiosteg.core.stego_file import count_message_bytes, message_fits, read_found_header
 from audiosteg.core.wav_io import AudioSize, format_of, measure_input, open_audio
 from audiosteg.errors import DamagedMessageError, UnsupportedFormatError
 
@@ -34,12 +34,17 @@ class Capacity:
 
 @dataclass(frozen=True)
 class FoundMessage:
-    """A hidden message that was detected. With a problem, its header could not be used."""
+    """
+    A hidden message that was detected. With a problem, its header could not be used.
+
+    :param upside_down: Whether its header was read from the sound turned upside down
+    """
 
     algorithm: str
     encrypted: bool | None = None
     size: int | None = None
     problem: str | None = None
+    upside_down: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,10 +82,14 @@ def count_present_frames(audio: wave.Wave_read) -> int:
 def find_message(path: str, key: str, algorithm: Algorithm | SignalAlgorithm) -> FoundMessage | None:
     """Look for a message of one algorithm. Only its header is read."""
     try:
-        header = read_header(path, algorithm)
+        found = read_found_header(path, algorithm)
     except (DamagedMessageError, UnsupportedFormatError) as error:
         return FoundMessage(key, problem=str(error))
-    return None if header is None else FoundMessage(key, header.encrypted, header.message_length)
+    if found is None:
+        return None
+    return FoundMessage(
+        key, found.header.encrypted, found.header.message_length, upside_down=found.upside_down
+    )
 
 
 def inspect(path: str) -> Inspection:
