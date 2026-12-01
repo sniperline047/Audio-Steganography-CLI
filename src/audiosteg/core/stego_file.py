@@ -442,7 +442,7 @@ def find_header(
     samples = count_sample_bytes(audio, path) // audio.getsampwidth()
     if header.container_size > algorithm.count_bytes(samples):
         raise DamagedMessageError("The hidden message is damaged: it is longer than the audio file.")
-    return signal_file.FoundHeader(header, 0.0)
+    return signal_file.FoundHeader(header, 0.0, False)
 
 
 def read_found_header(path: str, algorithm: Algorithm | SignalAlgorithm) -> signal_file.FoundHeader | None:

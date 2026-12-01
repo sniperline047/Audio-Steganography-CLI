@@ -225,3 +225,22 @@ def test_a_file_without_a_salt_either_way_up_has_no_message(
     monkeypatch.setattr(crypto, "derive_key", refuse)
     with pytest.raises(NoMessageError, match="with this passphrase"):
         decode(str(turn_upside_down(source)), SPREAD_SPECTRUM, passphrase="sesame")
+
+
+def test_a_salt_that_was_hard_to_correct_counts_toward_the_strain(hidden: Path, tmp_path: Path) -> None:
+    import numpy as np
+
+    from audiosteg.core.protection import FEWEST_PARITY, restore
+    from audiosteg.core.signal_file import read_hidden_bytes
+
+    audio = read_audio(str(hidden))
+    samples = np.frombuffer(bytes(audio.frames), dtype="<i2").copy()
+    for block in (0, 9, 18, 27):
+        samples[block * BLOCK : (block + 1) * BLOCK] *= -1
+    sound = sound_in_memory(audio._replace(frames=bytearray(samples.tobytes())))
+    keyed = SPREAD_SPECTRUM.with_pattern(b"")
+    salt = restore(read_hidden_bytes(sound, keyed, 0, keyed.prefix_size, False), FEWEST_PARITY)
+    assert salt is not None and salt.strain > 0
+    opened = signal_keyed.read_message(sound, b"sesame", SPREAD_SPECTRUM)
+    assert opened.message == b"Secret"
+    assert opened.strain >= salt.strain

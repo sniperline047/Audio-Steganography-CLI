@@ -1079,3 +1079,12 @@ def test_an_mp3_file_of_sound_upside_down_is_read(
     (tmp_path / "upside_down.mp3").write_bytes(mpeg_file.encode(upside_down, 192))
     assert reveal(str(tmp_path / "upside_down.mp3"), ALGORITHMS["phase"]) == Revealed("map", True)
     assert reveal(str(tmp_path / "map.wav"), ALGORITHMS["phase"]) == Revealed("map", False)
+
+
+@pytest.mark.needs_signal
+def test_no_message_with_a_passphrase_is_the_plain_error_for_phase(tmp_path: Path) -> None:
+    from audiosteg.core.stego_file import NO_MESSAGE
+
+    with pytest.raises(NoMessageError) as caught:
+        decode(str(noisy_wav(tmp_path / "cover.wav", 8000)), ALGORITHMS["phase"], passphrase="x")
+    assert str(caught.value) == NO_MESSAGE

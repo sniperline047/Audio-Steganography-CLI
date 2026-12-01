@@ -9,7 +9,7 @@ from audiosteg.analysis.attacks import ATTACKS
 from audiosteg.analysis.robustness import DAMAGED, EXACT, NOT_FOUND, WRONG, Cell, Column, SurvivalTable
 from audiosteg.cli.commands.attack import UNCHECKED, UNKNOWN, AttackResult
 from audiosteg.cli.commands.reveal import join_words
-from audiosteg.cli.views import View, clean_for_json, display_path
+from audiosteg.cli.views import UPSIDE_DOWN, View, clean_for_json, display_path
 from audiosteg.core.signal_algorithm import SignalAlgorithm
 
 WIDTH = 80
@@ -196,6 +196,7 @@ def show_attack(view: View, result: AttackResult) -> None:
             "outcome": result.outcome,
             "wrong_bits": result.wrong_bits,
             "only_with_passphrase": result.only_with_passphrase,
+            "upside_down": result.upside_down,
         }
         view.show_json("attack", True, fields)
         return
@@ -217,6 +218,8 @@ def show_attack(view: View, result: AttackResult) -> None:
         rows.append(("Hidden bits changed", format_share(result.wrong_bits).strip()))
     style = "green" if result.outcome == EXACT else "yellow"
     view.out.panel("Damaged copy written", rows, style)
+    if result.upside_down:
+        view.note(UPSIDE_DOWN)
     if result.keyed_hint:
         for line in fit(result.keyed_hint):
             view.note(line)

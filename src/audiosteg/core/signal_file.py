@@ -103,7 +103,7 @@ def read_hidden_signs(sound: Sound, algorithm: SignalAlgorithm, first: int, size
     return signs
 
 
-def signs_to_bytes(signs: Numbers, upside_down: bool = False) -> bytes:
+def signs_to_bytes(signs: Numbers, upside_down: bool) -> bytes:
     """Return the bytes that measured blocks carry, read as the sound is or upside down."""
     return bits_to_bytes(decide_bits(signs, upside_down))
 
@@ -137,7 +137,7 @@ class FoundHeader(NamedTuple):
 
     header: Header
     strain: float
-    upside_down: bool = False
+    upside_down: bool
 
 
 def find_header(
