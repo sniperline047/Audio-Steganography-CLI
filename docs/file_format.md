@@ -251,12 +251,14 @@ The channels are added together. For each block, `X` is the discrete Fourier tra
 
 and the bit is 1 if `s > 0`, and 0 if not. Dividing by `|X[j]|` makes the spectrum flat, so that loud low notes count no more than the faint pattern. Measured with the strength 0.02 on the sounds below, reading without it gave 18 to 28% wrong bits, with a filter that subtracts the frame before 2 to 13%, and with the flat spectrum 1 to 3%.
 
+**Upside down.** Turning the sound upside down (every sample `x` becomes `-x`) turns every `s` into `-s`, so every bit is read the other way round. If the header cannot be corrected or has no marker, a reader reads the same blocks again with the bit 1 if `s < 0`, and 0 if not, and uses that way for the whole message if it gives a header. Everything else is checked as before. With a passphrase, the salt decides the way instead: the way that gives a salt that can be corrected and is not all zeros is used for the header and the rest.
+
 ### With a passphrase
 
 The pattern itself then comes from the passphrase, so the tool cannot find the message without it. Everything that is needed to read it:
 
 1. With `B` complete blocks, a message needs `8 * (32 + 26 + L + C * P) <= B`, with `L = m + 28` and `C` and `P` as for `ECHO`. Otherwise there is no message.
-2. Blocks 0 to 255 carry 32 bytes with the public patterns: the 16 bytes of the salt and its 16 Reed-Solomon parity bytes, the same code as for a header. If they cannot be corrected, there is no message.
+2. Blocks 0 to 255 carry 32 bytes with the public patterns: the 16 bytes of the salt and its 16 Reed-Solomon parity bytes, the same code as for a header. They are read as the sound is, then upside down (see Reading). If they cannot be corrected, or are all zeros, which is what silence gives, there is no message.
 3. The master key comes from scrypt with the salt, as above. Two keys of 32 bytes come from it with HKDF-Expand (RFC 5869, SHA-256), with the `info` `audiosteg spread 1: pattern` for the **pattern key** and `audiosteg spread 1: encryption` for the **encryption key**.
 4. From block 256 on, the seed of the chips is the pattern key, and `k` is still counted from the first block of the file.
 5. These blocks carry the header, its 16 parity bytes, the nonce, the encrypted message, and the tag (`L` bytes), and the parity bytes of these `L` bytes, as for `ECHO`. If the header cannot be corrected or has no marker, the passphrase is wrong or there is no message. The flags must be 1, and `m + 54`, which counts the salt, must fit.
@@ -335,7 +337,7 @@ The margin `m` is the first of 5°, 30°, 60°, and 90° (90° sets every phase 
 
 ### Reading
 
-The channels are added together. For each block, with `X` as above, `s = sum of t[j] * Im(X[j]) / |X[j]|` over `j` from 16 to 31 with `|X[j]| > 0`, and the bit is 1 if `s > 0`, and 0 if not.
+The channels are added together. For each block, with `X` as above, `s = sum of t[j] * Im(X[j]) / |X[j]|` over `j` from 16 to 31 with `|X[j]| > 0`, and the bit is 1 if `s > 0`, and 0 if not. Sound that was turned upside down is read the other way round, as for [`SPREAD_SPECTRUM`](#reading-1).
 
 ### Capacity and quality
 

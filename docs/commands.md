@@ -100,6 +100,8 @@ A message of `echo`, `spread_spectrum`, or `phase` is detected only where NumPy 
 
 A message of `lsb_matching` is the same as one of `lsb` to a reader, so it is always reported as `lsb`, even with `-a lsb_matching`.
 
+A message of `spread_spectrum` or `phase` is also found in sound that was turned upside down (every sample `x` became `-x`, which ears cannot hear): if nothing is found the right way up, the same blocks are read the other way round, with the same checks. Then `reveal` and `verify` add the line `The sound was upside down, so it was read the other way round.` A file without a message is still a file without a message. See [Robustness](robustness.md).
+
 In a file or a pipe, the message is written exactly, as UTF-8, with nothing added at the end. A terminal shows characters that could control it as escape codes such as `\x1b`, adds a newline, and shows the line about encryption last. If only stderr is a terminal, that line starts with an empty line, so that the two do not run together. Invisible joiners are also escaped, so some combined emoji appear as separate emoji and a code such as `\u200d`.
 
 ## verify
@@ -489,8 +491,8 @@ The JSON document has `ok` and `command`, and:
 | Result | Other fields |
 | --- | --- |
 | `hide` | `input`, `output`, `algorithm`, `encrypted`, `gain` (below 1 if the whole file was made quieter, which only `echo`, `spread_spectrum`, and `phase` do), `mp3` (`null` for a lossless file, else `bitrate_kbps`, `level`, `strain` (from 0 to 1), `comfortable` (`false` if the warning about another decoder was shown), and `snr_db` (or `null` if nothing changed)) |
-| `reveal` | `file`, `algorithm`, `encrypted`, `message` |
-| `verify` | `file`, `algorithm`, `encrypted`, `exact_match`, `percentage`, `expected_length`, `found_length` |
+| `reveal` | `file`, `algorithm`, `encrypted`, `upside_down` (`true` if the sound was read upside down), `message` |
+| `verify` | `file`, `algorithm`, `encrypted`, `upside_down`, `exact_match`, `percentage`, `expected_length`, `found_length` |
 | `inspect` | `file`, `format` (`WAV`, `FLAC`, `AIFF`, `AIFF-C`, or `MP3`), `name_problem` (such as `the name ends in .wav` for a FLAC file, or `null`), `bits`, `channels`, `sample_rate`, `frames`, `seconds`, `cannot_hide` (a reason or `null`), `capacity` (a list of `algorithm`, `plain`, `encrypted`, `always_encrypted` (if it is `true`, `plain` is 0), `at_most` (if it is `true`, the sound decides how much really fits), and `empty_only` (`true` if `plain` is 0 but an empty plain message may still fit, for `echo`, `spread_spectrum`, and `phase`)), `messages` (a list of `algorithm`, `encrypted`, `size`, `problem`; empty if none was detected), `not_checked` (the algorithms whose messages could not be looked for without NumPy) |
 | `compare` | `original`, `encoded`, `first_frame`, `frames`, `total_frames`, `identical`, `quality`, the numbers below, `difference` (`file`, which is absolute, `gain`, and `capped`, or `null`) |
 | `explain` | Without a name, like `algorithms`. With one, `key`, `name`, `bits_per_byte`, `explanation`, `samples_per_group`, `needs_passphrase`, `reads_like`, `frames_per_bit`, `letter`, `utf_8`, `file`, `first_frame`, `silent`, `how`, `demo_seed`, `samples`, `groups`, `read_back`, `largest_possible_change`, `strengths`, `weaknesses`. For `echo` also `delays`, `level`, `gain`, `blocks`. For `spread_spectrum` also `level`, `gain`, `blocks`, `chips`, `matches`. For `phase` also `level`, `gain`, `blocks`, `bins` |
