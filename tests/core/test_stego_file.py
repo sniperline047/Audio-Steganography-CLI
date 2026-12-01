@@ -29,6 +29,7 @@ from audiosteg.errors import (
     PassphraseRequiredError,
     StegoError,
     UnsafeOutputError,
+    UnsuitableAudioError,
     UnsupportedFormatError,
     WrongPassphraseError,
 )
@@ -591,3 +592,473 @@ def test_random_wav_copies_are_the_same_bytes_as_before_other_formats(
     passphrase = "hunter2 secret" if algorithm.keyed else None
     encode(SAMPLE_FILE, str(output), "Mischief managed", algorithm, passphrase=passphrase)
     assert hashlib.sha256(output.read_bytes()).hexdigest() == expected
+
+
+LONG_FILE = SAMPLE_FILE.replace("sample.wav", "sample_long.wav")
+OATH = "I solemnly swear that I am up to no good."
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("key", "passphrase", "bitrate"),
+    [
+        ("phase", None, 64),
+        ("phase", None, 192),
+        ("spread_spectrum", None, 96),
+        pytest.param("spread_spectrum", "marauders map", 128, marks=pytest.mark.needs_crypto),
+        ("echo", None, 192),
+    ],
+)
+def test_a_message_is_saved_as_mp3_and_read_back(
+    tmp_path: Path, key: str, passphrase: str | None, bitrate: int
+) -> None:
+    from audiosteg.algorithms.detection import decode as detect_and_decode
+    from audiosteg.core.stego_file import hide_message
+
+    output = tmp_path / "map.mp3"
+    hidden = hide_message(LONG_FILE, str(output), OATH, ALGORITHMS[key], passphrase, False, bitrate=bitrate)
+    assert hidden.mp3 is not None
+    assert hidden.mp3.bitrate == bitrate and hidden.mp3.comfortable
+    assert hidden.mp3.level in ALGORITHMS[key].mp3_levels  # type: ignore[union-attr]
+    assert hidden.mp3.snr is not None and 5 < hidden.mp3.snr < 60
+    assert output.read_bytes()[:2] == b"\xff\xfb"
+    assert detect_and_decode(str(output), passphrase=passphrase) == OATH
+
+
+@pytest.mark.needs_formats
+def test_the_usual_bitrate_is_used_through_encode(tmp_path: Path) -> None:
+    from audiosteg.algorithms.detection import encode as public_encode
+
+    output = tmp_path / "map.mp3"
+    public_encode(LONG_FILE, str(output), "map", ALGORITHMS["phase"])
+    assert output.read_bytes()[2] >> 4 == 11
+    public_encode(LONG_FILE, str(output), "map", ALGORITHMS["phase"], overwrite=True, bitrate=128)
+    assert output.read_bytes()[2] >> 4 == 9
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    "key",
+    [
+        "lsb",
+        "lsb_2",
+        "lsb_4",
+        "lsb_matching",
+        "lsb_parity",
+        pytest.param("lsb_keyed", marks=pytest.mark.needs_crypto),
+    ],
+)
+def test_lsb_messages_are_never_saved_as_mp3(tmp_path: Path, key: str) -> None:
+    passphrase = "sesame" if ALGORITHMS[key].keyed else None
+    with pytest.raises(UnsupportedFormatError, match="lsb algorithm cannot be saved as MP3"):
+        encode(SAMPLE_FILE, str(tmp_path / "map.mp3"), "map", ALGORITHMS[key], passphrase=passphrase)
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+def test_a_bitrate_is_only_for_mp3(tmp_path: Path) -> None:
+    with pytest.raises(UnsupportedFormatError, match="^A bitrate can only be chosen for an MP3 file."):
+        encode(LONG_FILE, str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"], bitrate=128)
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("key", "bitrate"), [("echo", 64), ("spread_spectrum", 64), ("phase", 100)])
+def test_a_bitrate_that_is_too_low_or_unknown_is_refused(tmp_path: Path, key: str, bitrate: int) -> None:
+    with pytest.raises(UnsupportedFormatError, match="^At 44,100 Hz, "):
+        encode(LONG_FILE, str(tmp_path / "map.mp3"), "map", ALGORITHMS[key], bitrate=bitrate)
+    assert os.listdir(tmp_path) == []
+
+
+def noisy_wav(path: Path, frame_rate: int, channels: int = 1, seconds: float = 6.0) -> Path:
+    """Write loud noise, in which every algorithm for blocks can hide a short message."""
+    import wave
+
+    chooser = random.Random(3)
+    values = [chooser.randint(-12000, 12000) for _ in range(int(frame_rate * seconds) * channels)]
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(channels)
+        audio.setsampwidth(2)
+        audio.setframerate(frame_rate)
+        audio.writeframes(b"".join(value.to_bytes(2, "little", signed=True) for value in values))
+    return path
+
+
+@pytest.mark.needs_formats
+def test_an_mp3_file_needs_an_mp3_sample_rate_and_at_most_two_channels(tmp_path: Path) -> None:
+    odd = noisy_wav(tmp_path / "odd.wav", 44_000, seconds=1)
+    with pytest.raises(UnsupportedFormatError, match="^MP3 files hold only the sample rates 8,000, "):
+        encode(str(odd), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
+    wide = noisy_wav(tmp_path / "wide.wav", 44_100, channels=3, seconds=1)
+    with pytest.raises(
+        UnsupportedFormatError, match="^MP3 files hold at most 2 channels, and this audio has 3"
+    ):
+        encode(str(wide), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
+    low = noisy_wav(tmp_path / "low.wav", 8_000, seconds=1)
+    with pytest.raises(
+        UnsupportedFormatError, match="^At 8,000 Hz, MP3 files have at most 64 kbps, and Echo"
+    ):
+        encode(str(low), str(tmp_path / "a.mp3"), "m", ALGORITHMS["echo"])
+    assert sorted(os.listdir(tmp_path)) == ["low.wav", "odd.wav", "wide.wav"]
+
+
+@pytest.mark.needs_formats
+def test_a_stereo_mp3_at_a_low_sample_rate_keeps_the_message(tmp_path: Path) -> None:
+    from audiosteg.core.stego_file import hide_message
+
+    cover = noisy_wav(tmp_path / "cover.wav", 22_050, channels=2, seconds=12)
+    output = tmp_path / "map.mp3"
+    hidden = hide_message(str(cover), str(output), "map", ALGORITHMS["phase"], None, False)
+    assert hidden.mp3 is not None and hidden.mp3.bitrate == 160
+    assert decode(str(output), ALGORITHMS["phase"]) == "map"
+
+
+def fake_strains(monkeypatch: pytest.MonkeyPatch, strains: list[float | None]) -> list[float]:
+    """Make each MP3 read back with the next strain, or fail for None. Return the levels that were tried."""
+    from audiosteg.core import stego_file
+
+    tried: list[float] = []
+    embed = stego_file.embed_message
+
+    def recording(audio: Any, message: bytes, algorithm: Any, passphrase: bytes | None) -> float:
+        tried.append(algorithm.levels[0])
+        return embed(audio, message, algorithm, passphrase)
+
+    answers = iter(strains)
+    monkeypatch.setattr(stego_file, "embed_message", recording)
+    monkeypatch.setattr(stego_file, "read_back_mp3", lambda *args: next(answers))
+    return tried
+
+
+@pytest.mark.needs_formats
+def test_echo_starts_its_mp3_ladder_at_30_percent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.core.stego_file import hide_message
+
+    tried = fake_strains(monkeypatch, [0.2])
+    hidden = hide_message(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS["echo"], None, False)
+    assert tried == [0.3]
+    assert hidden.mp3 is not None and hidden.mp3.level == 0.3
+
+
+@pytest.mark.needs_formats
+def test_the_weakest_level_with_room_to_spare_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core.stego_file import hide_message
+
+    tried = fake_strains(monkeypatch, [None, 0.7, 0.5, 0.45])
+    hidden = hide_message(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"], None, False)
+    assert tried == [5.0, 30.0, 60.0, 90.0]
+    assert hidden.mp3 is not None and (hidden.mp3.level, hidden.mp3.strain) == (90.0, 0.45)
+    assert hidden.mp3.comfortable
+
+
+@pytest.mark.needs_formats
+def test_without_room_to_spare_the_strongest_exact_level_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core.stego_file import hide_message
+
+    tried = fake_strains(monkeypatch, [0.9, 0.6, 0.8, None])
+    output = tmp_path / "a.mp3"
+    hidden = hide_message(LONG_FILE, str(output), "m", ALGORITHMS["spread_spectrum"], None, False)
+    assert tried == [0.02, 0.05, 0.1, 0.2]
+    assert hidden.mp3 is not None and (hidden.mp3.level, hidden.mp3.strain) == (0.1, 0.8)
+    assert not hidden.mp3.comfortable
+    assert output.exists()
+
+
+@pytest.mark.needs_formats
+def test_nothing_is_saved_if_no_level_survives_mp3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_strains(monkeypatch, [None, None, None])
+    with pytest.raises(UnsuitableAudioError) as caught:
+        encode(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS["echo"], bitrate=128)
+    assert str(caught.value) == (
+        "The message could not be read back from the MP3 file at 128 kbps, even at the strongest level, "
+        "so nothing was saved."
+    )
+    assert caught.value.__notes__ == [
+        "Try a higher bitrate (--bitrate 320), a longer or louder sound, phase (which survives MP3 best), "
+        "or an output name that ends in .wav, .flac, or .aiff."
+    ]
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("key", "frame_rate", "bitrate", "note"),
+    [
+        (
+            "phase",
+            44_100,
+            320,
+            "Try a longer or louder sound, or an output name that ends in .wav, .flac, or .aiff.",
+        ),
+        (
+            "spread_spectrum",
+            22_050,
+            128,
+            "Try a higher bitrate (--bitrate 160), a longer or louder sound, "
+            "phase (which survives MP3 best), or an output name that ends in .wav, .flac, or .aiff.",
+        ),
+        (
+            "phase",
+            22_050,
+            160,
+            "Try a longer or louder sound, or an output name that ends in .wav, .flac, or .aiff.",
+        ),
+    ],
+)
+def test_the_advice_for_an_unreadable_mp3_fits_the_rate_and_the_algorithm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, frame_rate: int, bitrate: int, note: str
+) -> None:
+    cover = noisy_wav(tmp_path / "cover.wav", frame_rate, seconds=24)
+    fake_strains(monkeypatch, [None] * 4)
+    with pytest.raises(UnsuitableAudioError) as caught:
+        encode(str(cover), str(tmp_path / "a.mp3"), "m", ALGORITHMS[key], bitrate=bitrate)
+    assert caught.value.__notes__ == [note]
+    assert os.listdir(tmp_path) == ["cover.wav"]
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("key", "others"),
+    [("echo", "phase or spread_spectrum"), ("spread_spectrum", "phase"), ("phase", "spread_spectrum")],
+)
+def test_a_sound_that_cannot_carry_the_message_suggests_what_can_be_saved_as_mp3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, others: str
+) -> None:
+    from audiosteg.core import stego_file
+
+    def refuse(*args: Any) -> float:
+        raise UnsuitableAudioError("The message could not be read back from this sound.")
+
+    monkeypatch.setattr(stego_file, "embed_message", refuse)
+    with pytest.raises(UnsuitableAudioError) as caught:
+        encode(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS[key])
+    assert caught.value.__notes__ == [f"Use another audio file, or {others}, which can be saved as MP3 too."]
+
+
+@pytest.mark.needs_formats
+def test_the_file_on_disk_is_the_bytes_that_were_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core import mpeg_file
+
+    checked: list[bytes] = []
+    decode_bytes = mpeg_file.decode
+
+    def spy(data: bytes) -> Any:
+        checked.append(data)
+        return decode_bytes(data)
+
+    monkeypatch.setattr(mpeg_file, "decode", spy)
+    output = tmp_path / "a.mp3"
+    encode(LONG_FILE, str(output), OATH, ALGORITHMS["echo"], bitrate=96)
+    assert checked and checked[-1] == output.read_bytes()
+
+
+@pytest.mark.needs_formats
+def test_a_quieter_file_does_not_count_against_the_snr_of_the_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core import stego_file
+
+    gains: list[float] = []
+    snr = stego_file.change_snr
+
+    def spy(original: Any, changed: Any, gain: float = 1.0) -> float | None:
+        gains.append(gain)
+        return snr(original, changed, gain)
+
+    monkeypatch.setattr(stego_file, "change_snr", spy)
+    loud = noisy_wav(tmp_path / "loud.wav", 44_100, seconds=6)
+    with open(loud, "r+b") as audio:
+        audio.seek(44)
+        samples = bytearray(audio.read())
+        for start in range(0, len(samples), 2):
+            value = int.from_bytes(samples[start : start + 2], "little", signed=True)
+            samples[start : start + 2] = max(-32768, min(32767, value * 2)).to_bytes(2, "little", signed=True)
+        audio.seek(44)
+        audio.write(samples)
+    hidden = stego_file.hide_message(
+        str(loud), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"], None, False
+    )
+    assert hidden.gain < 1 and hidden.mp3 is not None
+    assert gains[-1] == hidden.gain
+
+
+@pytest.mark.needs_formats
+def test_a_sound_that_cannot_carry_the_message_is_explained_as_before(tmp_path: Path) -> None:
+    import wave
+
+    silence = tmp_path / "silence.wav"
+    with wave.open(str(silence), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(44_100)
+        audio.writeframes(bytes(2 * 44_100 * 4))
+    with pytest.raises(UnsuitableAudioError, match="^The message could not be read back from this sound"):
+        encode(str(silence), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
+    assert os.listdir(tmp_path) == ["silence.wav"]
+
+
+@pytest.mark.needs_formats
+def test_an_mp3_that_reads_wrong_or_damaged_is_not_exact() -> None:
+    from audiosteg.core import mpeg_file
+    from audiosteg.core.signal_file import embed_container
+    from audiosteg.core.stego_file import read_back_mp3
+    from audiosteg.core.wav_io import read_audio
+
+    audio = read_audio(LONG_FILE)
+    embed_container(audio, build_container(b"map", None), ALGORITHMS["phase"])  # type: ignore[arg-type]
+    decoded = mpeg_file.decode(mpeg_file.encode(audio, 192))
+    strain = read_back_mp3(decoded, b"map", ALGORITHMS["phase"], None)  # type: ignore[arg-type]
+    assert strain is not None and strain <= 0.5
+    assert read_back_mp3(decoded, b"other", ALGORITHMS["phase"], None) is None  # type: ignore[arg-type]
+    plain = read_audio(LONG_FILE)
+    assert read_back_mp3(plain, b"map", ALGORITHMS["phase"], None) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.needs_signal
+def test_the_snr_of_a_change() -> None:
+    from audiosteg.core.stego_file import change_snr
+    from audiosteg.core.wav_io import AudioData
+
+    before = AudioData(1, 2, 8000, bytearray((1000).to_bytes(2, "little", signed=True) * 4))
+    after = AudioData(1, 2, 8000, bytearray((1010).to_bytes(2, "little", signed=True) * 4))
+    silence = AudioData(1, 2, 8000, bytearray(8))
+    assert change_snr(before, after) == pytest.approx(40.0)
+    assert change_snr(before, after, 1.01) is None
+    assert change_snr(before, before) is None
+    assert change_snr(silence, after) is None
+
+
+@pytest.mark.needs_formats
+def test_an_older_message_is_refused_for_mp3_too(tmp_path: Path) -> None:
+    older = tmp_path / "older.wav"
+    encode(LONG_FILE, str(older), "old", ALGORITHMS["echo"])
+    with pytest.raises(UnsuitableAudioError, match="already holds a message hidden with Echo"):
+        encode(str(older), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
+    assert sorted(os.listdir(tmp_path)) == ["older.wav"]
+
+
+@pytest.mark.needs_formats
+@pytest.mark.needs_crypto
+def test_a_message_that_only_the_passphrase_finds_is_checked_before_mp3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core.stego_file import hide_message
+
+    checked: list[int] = []
+    hide_message(
+        LONG_FILE,
+        str(tmp_path / "a.mp3"),
+        "m",
+        ALGORITHMS["spread_spectrum"],
+        "marauders map",
+        False,
+        lambda audio: checked.append(len(audio.frames)),
+    )
+    assert len(checked) >= 1
+
+
+@pytest.mark.needs_signal
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("echo", "97c41d8ac5a05e9f0951e99d5fa9014fb3ae59ae2319cbfff54e3e61779bf53e"),
+        ("spread_spectrum", "a9dba3cd717ff6789db785f12a25c06074774bdcbb96913ebda9a019c32bf405"),
+        ("phase", "104d7367bd55210a302f21ffa687e8c11759b17d6f3486b5087e0fd4743a93bb"),
+    ],
+)
+def test_wav_copies_of_the_algorithms_for_blocks_are_the_same_bytes_as_before_mp3(
+    tmp_path: Path, key: str, expected: str
+) -> None:
+    output = tmp_path / "output.wav"
+    encode(LONG_FILE, str(output), "Mischief managed", ALGORITHMS[key])
+    assert hashlib.sha256(output.read_bytes()).hexdigest() == expected
+
+
+@pytest.mark.needs_formats
+@pytest.mark.needs_crypto
+@pytest.mark.usefixtures("fast_scrypt")
+def test_an_mp3_with_an_encrypted_message_needs_the_right_passphrase() -> None:
+    from audiosteg.core import mpeg_file
+    from audiosteg.core.signal_file import embed_container
+    from audiosteg.core.stego_file import read_back_mp3
+    from audiosteg.core.wav_io import read_audio
+
+    audio = read_audio(LONG_FILE)
+    right, wrong = crypto.passphrase_to_bytes("sesame"), crypto.passphrase_to_bytes("open")
+    embed_container(audio, build_container(b"map", right), ALGORITHMS["phase"])  # type: ignore[arg-type]
+    decoded = mpeg_file.decode(mpeg_file.encode(audio, 192))
+    assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], right) is not None  # type: ignore[arg-type]
+    assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], wrong) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.needs_formats
+def test_a_header_that_was_hard_to_correct_counts_toward_the_strain(monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.core import mpeg_file, signal_file
+    from audiosteg.core.protection import Restored
+    from audiosteg.core.signal_file import embed_container
+    from audiosteg.core.stego_file import read_back_mp3
+    from audiosteg.core.wav_io import read_audio
+
+    audio = read_audio(LONG_FILE)
+    embed_container(audio, build_container(b"map", None), ALGORITHMS["phase"])  # type: ignore[arg-type]
+    decoded = mpeg_file.decode(mpeg_file.encode(audio, 192))
+    find_header, read_container = signal_file.find_header, signal_file.read_container
+
+    def hard_header(*args: Any) -> Any:
+        found = find_header(*args)
+        return None if found is None else (found[0], 0.7)
+
+    def easy_body(*args: Any) -> Restored:
+        return read_container(*args)._replace(strain=0.1)
+
+    monkeypatch.setattr(signal_file, "find_header", hard_header)
+    monkeypatch.setattr(signal_file, "read_container", easy_body)
+    assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], None) == 0.7  # type: ignore[arg-type]
+    monkeypatch.setattr(signal_file, "find_header", find_header)
+    monkeypatch.setattr(
+        signal_file, "read_container", lambda *args: read_container(*args)._replace(strain=0.8)
+    )
+    assert read_back_mp3(decoded, b"map", ALGORITHMS["phase"], None) == 0.8  # type: ignore[arg-type]
+
+
+@pytest.mark.needs_formats
+def test_the_first_refusal_of_the_levels_is_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.core import stego_file
+
+    errors = iter([UnsuitableAudioError("first"), UnsuitableAudioError("second")] * 2)
+
+    def refuse(*args: Any) -> float:
+        raise next(errors)
+
+    monkeypatch.setattr(stego_file, "embed_message", refuse)
+    with pytest.raises(UnsuitableAudioError) as caught:
+        encode(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
+    assert str(caught.value) == "first"
+
+
+@pytest.mark.needs_formats
+def test_a_refusal_with_its_own_advice_gets_no_second_note(tmp_path: Path) -> None:
+    older = tmp_path / "older.wav"
+    encode(LONG_FILE, str(older), "old", ALGORITHMS["echo"])
+    with pytest.raises(UnsuitableAudioError) as caught:
+        encode(str(older), str(tmp_path / "a.mp3"), "m", ALGORITHMS["phase"])
+    assert caught.value.__notes__ == [
+        "Start from a file that never held a message, such as the original recording."
+    ]
+
+
+@pytest.mark.needs_formats
+def test_a_level_read_back_with_room_to_spare_but_after_unreadable_ones_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core.stego_file import hide_message
+
+    fake_strains(monkeypatch, [0.6, None, 0.49])
+    hidden = hide_message(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS["echo"], None, False)
+    assert hidden.mp3 is not None and (hidden.mp3.level, hidden.mp3.comfortable) == (0.5, True)

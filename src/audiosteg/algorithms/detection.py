@@ -106,9 +106,10 @@ def encode(
     *,
     passphrase: str | None = None,
     overwrite: bool = False,
+    bitrate: int | None = None,
 ) -> None:
     """
-    Hide a message in a copy of a WAV file.
+    Hide a message in a copy of an audio file. The end of the output name chooses its format.
 
     A message that only the passphrase finds is refused if an older message would still be detected,
     because that one would be found instead.
@@ -119,7 +120,9 @@ def encode(
     :param algorithm: The algorithm that hides the bits
     :param passphrase: The passphrase that encrypts the message, or None for no encryption
     :param overwrite: Whether an existing output file may be replaced
+    :param bitrate: The bitrate of an MP3 file in kbps, or None for the usual one. MP3 files can be saved
+        with ECHO, SPREAD_SPECTRUM, and PHASE, after the message is read back from their bytes.
     """
     stego_file.hide_message(
-        input_path, output_path, message, algorithm, passphrase, overwrite, refuse_detectable
+        input_path, output_path, message, algorithm, passphrase, overwrite, refuse_detectable, bitrate
     )

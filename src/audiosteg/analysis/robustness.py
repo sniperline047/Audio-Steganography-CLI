@@ -41,7 +41,10 @@ TABLE_SPELLS = (
     "invert",
     "dc:1%",
     "mono",
+    "mp3:128kbps",
+    "mp3:64kbps",
 )
+NEEDS_FORMATS = ("mp3",)
 LOSSLESS = {"flac": ".flac", "aiff": ".aiff"}
 TABLE_KEYS = tuple(key for key, algorithm in ALGORITHMS.items() if not algorithm.keyed)
 PASSPHRASE_KEYS = ("lsb_keyed", "spread_spectrum")
@@ -147,7 +150,11 @@ def seeded(algorithm: Algorithm | SignalAlgorithm, seed: int) -> Algorithm | Sig
 
 def table_spells(chosen: list[Spell] | None, channels: int) -> list[Spell]:
     """Return the attacks of the table: the chosen ones, or every usual one that fits the sound."""
-    spells = chosen if chosen is not None else [parse_spell(text) for text in TABLE_SPELLS]
+    if chosen is not None:
+        spells = chosen
+    else:
+        usable = [text for text in TABLE_SPELLS if has_soundfile() or text.split(":")[0] not in NEEDS_FORMATS]
+        spells = [parse_spell(text) for text in usable]
     return [spell for spell in spells if channels > 1 or spell.attack is not ATTACKS["mono"]]
 
 
@@ -226,6 +233,8 @@ def survival_table(
         for index, label in enumerate(labels)
     )
     skipped = tuple(name for name in LOSSLESS if spells is None and name not in lossless)
+    if spells is None and not has_soundfile():
+        skipped += NEEDS_FORMATS
     return SurvivalTable(cover, len(message_to_bytes(message)), seed, tuple(columns), rows, skipped)
 
 

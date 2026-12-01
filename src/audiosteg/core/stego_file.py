@@ -1,13 +1,15 @@
 """Hide a message in an audio file and read it back, one group of samples at a time."""
 
+import math
 import wave
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from itertools import count
-from typing import TypeGuard
+from typing import NamedTuple, TypeGuard
 
-from audiosteg.core import crypto, keyed, signal_file, signal_keyed
+from audiosteg.core import crypto, keyed, mpeg_file, signal_file, signal_keyed
 from audiosteg.core.algorithm import Algorithm
-from audiosteg.core.audio_format import check_writable, output_format
+from audiosteg.core.audio_format import MP3, check_writable, output_format
 from audiosteg.core.header import (
     HEADER_SIZE,
     Header,
@@ -24,7 +26,9 @@ from audiosteg.core.message_codec import (
     extract_groups,
     message_to_bytes,
 )
-from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library
+from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library, load_numpy
+from audiosteg.core.signal_file import COMFORTABLE_STRAIN
+from audiosteg.core.signal_samples import sample_bytes, to_numbers
 from audiosteg.core.wav_io import (
     AudioData,
     check_output_library,
@@ -40,8 +44,55 @@ from audiosteg.errors import (
     NoMessageError,
     PassphraseRequiredError,
     StegoError,
+    UnsuitableAudioError,
+    UnsupportedFormatError,
 )
 from audiosteg.utils.output_path import check_output_path, normalize_output_path
+from audiosteg.utils.safe_write import safe_output
+
+
+class Mp3Check(NamedTuple):
+    """
+    How a message was saved in an MP3 file, after it was read back from the bytes of that file.
+
+    :param bitrate: The constant bitrate, in kbps
+    :param level: The level of the algorithm that was used
+    :param strain: How hard the hardest part was to correct, from 0 to 1
+    :param snr: How much louder the sound is than the change that hides the message, in dB, before the
+        MP3 encoder, or None if nothing changed
+    """
+
+    bitrate: int
+    level: float
+    strain: float
+    snr: float | None
+
+    @property
+    def comfortable(self) -> bool:
+        """
+        Say whether the message was read back with room to spare, so that other decoders read it too.
+
+        MP3 asks for strain below the limit, not at it: other decoders differ by 1 in some samples, and
+        that pushed messages read at exactly the limit above it.
+        """
+        return self.strain < COMFORTABLE_STRAIN
+
+
+class Hidden(NamedTuple):
+    """
+    A message was hidden.
+
+    :param gain: What every sample was multiplied by: 1, or less to prevent clipping
+    :param mp3: How the message was saved in an MP3 file, or None for a lossless file
+    """
+
+    gain: float
+    mp3: Mp3Check | None = None
+
+
+def saves_mp3(algorithm: Algorithm | SignalAlgorithm) -> bool:
+    """Say whether a message of an algorithm may be saved as MP3, because it can survive that."""
+    return isinstance(algorithm, SignalAlgorithm) and bool(algorithm.mp3_levels)
 
 
 def check_algorithm(algorithm: object) -> None:
@@ -144,6 +195,7 @@ def encode(
     *,
     passphrase: str | None = None,
     overwrite: bool = False,
+    bitrate: int | None = None,
 ) -> None:
     """
     Hide a message in a copy of an audio file. The end of the output name chooses its format.
@@ -154,8 +206,9 @@ def encode(
     :param algorithm: The algorithm that hides the bits
     :param passphrase: The passphrase that encrypts the message, or None for no encryption
     :param overwrite: Whether an existing output file may be replaced
+    :param bitrate: The bitrate of an MP3 file in kbps, or None for the usual one
     """
-    hide_message(input_path, output_path, message, algorithm, passphrase, overwrite)
+    hide_message(input_path, output_path, message, algorithm, passphrase, overwrite, bitrate=bitrate)
 
 
 def hides_from_detection(algorithm: Algorithm | SignalAlgorithm, passphrase: str | None) -> bool:
@@ -184,12 +237,14 @@ def hide_message(
     passphrase: str | None,
     overwrite: bool,
     check_result: Callable[[AudioData], None] | None = None,
-) -> float:
+    bitrate: int | None = None,
+) -> Hidden:
     """
-    Do what encode does. Return what every sample was multiplied by: 1, or less to prevent clipping.
+    Do what encode does, and say how the message was hidden.
 
     :param check_result: Function that may refuse the changed frames before they are saved, called only
         if the message can be found with the passphrase alone
+    :param bitrate: The bitrate of an MP3 file in kbps, or None for the usual one
     """
     check_algorithm(algorithm)
     check_key(algorithm, passphrase)
@@ -201,28 +256,168 @@ def hide_message(
     message_bytes = message_to_bytes(message)
     output_path = normalize_output_path(output_path)
     check_output_path(input_path, output_path, overwrite)
-    audio_format = output_format(output_path)
+    audio_format = output_format(output_path, mp3=saves_mp3(algorithm))
+    if bitrate is not None and audio_format != MP3:
+        raise UnsupportedFormatError("A bitrate can only be chosen for an MP3 file.")
     check_output_library(audio_format)
     audio = read_audio(input_path)
-    check_writable(audio_format, audio.sample_width)
+    kbps = 0
+    if audio_format == MP3 and isinstance(algorithm, SignalAlgorithm):
+        check_writable(audio_format, audio.sample_width, audio.channels, audio.frame_rate)
+        kbps = mpeg_file.default_bitrate(audio.frame_rate) if bitrate is None else bitrate
+        mpeg_file.check_bitrate(kbps, audio.frame_rate, algorithm.mp3_lowest_bitrate, algorithm.name)
+    else:
+        check_writable(audio_format, audio.sample_width)
     samples = len(audio.frames) // audio.sample_width
     check_capacity(len(message_bytes), samples, algorithm, passphrase is not None, audio.channels)
+    check = check_result if hides_from_detection(algorithm, passphrase) else None
+    if isinstance(algorithm, SignalAlgorithm) and audio_format == MP3:
+        data, hidden = hide_in_mp3(audio, message_bytes, algorithm, passphrase_bytes, kbps, check)
+        with safe_output(input_path, output_path, overwrite) as destination:
+            destination.write(data)
+        return hidden
+    gain = embed_message(audio, message_bytes, algorithm, passphrase_bytes)
+    if check is not None:
+        check(audio)
+    write_audio(input_path, output_path, audio, overwrite)
+    return Hidden(gain)
 
-    gain = 1.0
+
+def embed_message(
+    audio: AudioData,
+    message_bytes: bytes,
+    algorithm: Algorithm | SignalAlgorithm,
+    passphrase_bytes: bytes | None,
+) -> float:
+    """Hide a message in frames in memory. Return what every sample was multiplied by."""
     if passphrase_bytes is not None and has_passphrase_pattern(algorithm):
-        gain = signal_keyed.hide_message(audio, message_bytes, passphrase_bytes, algorithm)
-    elif isinstance(algorithm, SignalAlgorithm):
-        container = build_container(message_bytes, passphrase_bytes)
-        gain = signal_file.embed_container(audio, container, algorithm)
-    elif algorithm.keyed and passphrase_bytes is not None:
+        return signal_keyed.hide_message(audio, message_bytes, passphrase_bytes, algorithm)
+    if isinstance(algorithm, SignalAlgorithm):
+        return signal_file.embed_container(audio, build_container(message_bytes, passphrase_bytes), algorithm)
+    if algorithm.keyed and passphrase_bytes is not None:
+        samples = len(audio.frames) // audio.sample_width
         container, order = keyed.build_container(message_bytes, passphrase_bytes, algorithm, samples)
         embed_container(audio, container, algorithm, order)
     else:
         embed_container(audio, build_container(message_bytes, passphrase_bytes), algorithm, count())
-    if check_result is not None and hides_from_detection(algorithm, passphrase):
-        check_result(audio)
-    write_audio(input_path, output_path, audio, overwrite)
-    return gain
+    return 1.0
+
+
+def hide_in_mp3(
+    original: AudioData,
+    message_bytes: bytes,
+    algorithm: SignalAlgorithm,
+    passphrase_bytes: bytes | None,
+    kbps: int,
+    check: Callable[[AudioData], None] | None,
+) -> tuple[bytes, Hidden]:
+    """
+    Hide a message with the weakest level that is read back well from the bytes of an MP3 file.
+
+    Each level is hidden, encoded, decoded from the start, and read. If no level is read back with room to
+    spare, the strongest one that is read back exactly is used. If none is, nothing is returned.
+
+    :return: The bytes of the MP3 file, and how the message was hidden
+    """
+    chosen: tuple[bytes, Hidden] | None = None
+    refusal: UnsuitableAudioError | None = None
+    embedded = False
+    for level in algorithm.mp3_levels:
+        audio = original._replace(frames=bytearray(original.frames))
+        try:
+            gain = embed_message(audio, message_bytes, replace(algorithm, levels=(level,)), passphrase_bytes)
+        except UnsuitableAudioError as error:
+            refusal = refusal or error
+            continue
+        embedded = True
+        if check is not None:
+            check(audio)
+        data, decoded = mpeg_file.round_trip(audio, kbps, algorithm.mp3_lowest_bitrate)
+        strain = read_back_mp3(decoded, message_bytes, algorithm, passphrase_bytes)
+        if strain is None:
+            continue
+        check_result = Mp3Check(kbps, level, strain, change_snr(original, audio, gain))
+        chosen = data, Hidden(gain, check_result)
+        if check_result.comfortable:
+            break
+    if chosen is not None:
+        return chosen
+    if refusal is not None and not embedded:
+        if not getattr(refusal, "__notes__", None):
+            others = " or ".join(other_mp3_algorithms(algorithm))
+            refusal.add_note(f"Use another audio file, or {others}, which can be saved as MP3 too.")
+        raise refusal
+    unreadable = UnsuitableAudioError(
+        f"The message could not be read back from the MP3 file at {kbps} kbps, even at the strongest "
+        "level, so nothing was saved."
+    )
+    unreadable.add_note(unreadable_advice(original.frame_rate, kbps, algorithm))
+    raise unreadable
+
+
+def is_phase(algorithm: SignalAlgorithm) -> bool:
+    """Say whether an algorithm is the one that MP3 files keep best, which reaches the lowest bitrate."""
+    return algorithm.mp3_lowest_bitrate <= mpeg_file.PHASE_LOWEST_BITRATE
+
+
+def other_mp3_algorithms(algorithm: SignalAlgorithm) -> list[str]:
+    """Return the names of the other algorithms that may carry a message in an MP3 file."""
+    others = []
+    if not is_phase(algorithm):
+        others.append("phase")
+    if not algorithm.pattern_from_passphrase:
+        others.append("spread_spectrum")
+    return others
+
+
+def unreadable_advice(frame_rate: int, kbps: int, algorithm: SignalAlgorithm) -> str:
+    """Say what may help when no level of a message is read back from an MP3 file."""
+    higher = [rate for rate in mpeg_file.allowed_bitrates(frame_rate) if rate > kbps]
+    tries = [f"a higher bitrate (--bitrate {higher[-1]})"] if higher else []
+    tries.append("a longer or louder sound")
+    if not is_phase(algorithm):
+        tries.append("phase (which survives MP3 best)")
+    tries.append("an output name that ends in .wav, .flac, or .aiff")
+    return f"Try {', '.join(tries[:-1])}, or {tries[-1]}."
+
+
+def read_back_mp3(
+    decoded: AudioData, message_bytes: bytes, algorithm: SignalAlgorithm, passphrase_bytes: bytes | None
+) -> float | None:
+    """Return how hard a message was to correct in decoded sound, or None if it is not read back exactly."""
+    sound = signal_file.sound_in_memory(decoded)
+    try:
+        if passphrase_bytes is not None and has_passphrase_pattern(algorithm):
+            found, strain = signal_keyed.read_message_strain(sound, passphrase_bytes, algorithm)
+        else:
+            header_found = signal_file.find_header(sound, algorithm)
+            if header_found is None:
+                return None
+            header, header_strain = header_found
+            restored = signal_file.read_container(sound, algorithm, header)
+            found = open_container(restored.data, passphrase_bytes)
+            strain = max(header_strain, restored.strain)
+    except StegoError:
+        return None
+    return strain if found == message_bytes else None
+
+
+def change_snr(original: AudioData, changed: AudioData, gain: float = 1.0) -> float | None:
+    """
+    Return how much louder a sound is than the change that hides the message, in dB, or None if nothing
+    changed.
+
+    :param gain: What every sample was multiplied by. The change is measured against the original at that
+        volume, so that a quieter file does not count as part of the message.
+    """
+    np = load_numpy()
+    before = gain * to_numbers(sample_bytes(original.frames, original.channels, original.sample_width))
+    after = to_numbers(sample_bytes(changed.frames, changed.channels, changed.sample_width))
+    noise = float(np.sum((after - before) ** 2))
+    power = float(np.sum(before**2))
+    if noise == 0 or power == 0:
+        return None
+    return 10 * math.log10(power / noise)
 
 
 def read_hidden_bytes(audio: wave.Wave_read, algorithm: Algorithm, size: int) -> bytes:

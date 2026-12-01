@@ -81,7 +81,7 @@ def test_every_answered_line_fits_in_80_columns(
 
 @pytest.mark.needs_formats
 def test_every_audio_format_is_offered_with_the_library() -> None:
-    assert own_file_hint() == "A WAV, FLAC, AIFF, or MP3 file. An MP3 file gives a WAV copy."
+    assert own_file_hint() == "A WAV, FLAC, AIFF, or MP3 file."
 
 
 @pytest.mark.usefixtures("no_soundfile")

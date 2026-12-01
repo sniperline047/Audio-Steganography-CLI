@@ -280,3 +280,26 @@ def test_the_guided_table_says_how_to_add_the_passphrase_columns(
     )
     assert re.search(r"To add them, run\s+the\s+command\s+below\s+with\s+-p\.", result.text)
     assert "--passphrase_file" not in result.text
+
+
+@pytest.mark.needs_formats
+def test_mp3_takes_a_bitrate_in_kbps(guide: Any, song: Path) -> None:
+    from audiosteg.analysis.attacks import ATTACKS
+
+    result = guide(
+        ATTACK,
+        (MODE, ENTER),
+        (file_question("sample"), f"song.wav{ENTER}"),
+        (WHICH, DOWN * list(ATTACKS).index("mp3") + ENTER),
+        ("How much, in kbps [128]:", f"64{ENTER}"),
+        ("Damaged copy [song.damaged.wav]:", ENTER),
+    )
+    assert result.code == 0, result.text
+    assert commands(result.text) == ["audiosteg attack song.wav --with mp3:64kbps -o song.damaged.wav"]
+
+
+@pytest.mark.usefixtures("no_soundfile")
+def test_mp3_says_that_it_needs_soundfile() -> None:
+    description = attack_choice("mp3").description
+    assert description is not None and description.startswith("Needs [formats]. Save as MP3")
+    assert "Needs" not in str(attack_choice("echo").description)

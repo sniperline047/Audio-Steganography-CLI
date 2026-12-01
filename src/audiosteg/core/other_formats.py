@@ -168,14 +168,17 @@ def quiet_errors() -> Iterator[None]:
 
 
 @contextmanager
-def open_sound(path: str, audio_format: AudioFormat, limit: int) -> Iterator[tuple[Any, SoundInfo]]:
+def open_sound(
+    path: str | BinaryIO, audio_format: AudioFormat, limit: int
+) -> Iterator[tuple[Any, SoundInfo]]:
     """
     Open a file and describe it without decoding it, refusing anything that could not be decoded safely.
 
+    :param path: The path, or the bytes of a file in memory
     :param limit: The largest number of sample bytes
     """
     soundfile = load_soundfile(audio_format.name)
-    if audio_format in (AIFF, AIFF_C):
+    if audio_format in (AIFF, AIFF_C) and isinstance(path, str):
         with open(path, "rb") as header:
             check_aiff_header(header)
     try:
@@ -203,12 +206,13 @@ def describe(path: str, audio_format: AudioFormat, limit: int) -> SoundInfo:
         return info
 
 
-def decode(path: str, audio_format: AudioFormat, limit: int) -> tuple[SoundInfo, bytearray]:
+def decode(path: str | BinaryIO, audio_format: AudioFormat, limit: int) -> tuple[SoundInfo, bytearray]:
     """
-    Read a whole file and return its samples as a PCM WAV file stores them, in one buffer.
+    Read a whole file from its start to its end, and return its samples as a PCM WAV file stores them.
 
     The buffer has its final size from the start, except for MP3, whose length is often only estimated.
 
+    :param path: The path, or the bytes of a file in memory
     :param limit: The largest number of sample bytes, checked before decoding and again while decoding
     """
     mp3 = audio_format == MP3

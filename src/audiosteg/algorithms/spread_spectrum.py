@@ -154,6 +154,7 @@ SPREAD_SPECTRUM = SpreadSpectrum(
         "The change is much quieter than an echo, and silence can carry it too.",
         "With a passphrase, the pattern comes from it, so the tool cannot find the message without it.",
         "Error correction repairs some bits that are read wrong.",
+        "It can be saved as MP3 at 96 kbps or more, after hide reads it back.",
     ),
     weaknesses=(
         "It holds very little: a minute of CD audio holds about 140 bytes.",
@@ -162,4 +163,5 @@ SPREAD_SPECTRUM = SpreadSpectrum(
     ),
     how="Each block gets a faint noise pattern. The pattern means 1, and the pattern upside down means 0.",
     earlier=(LSB, LSB_2, LSB_4, LSB_PARITY, ECHO),
+    mp3_levels=(0.02, 0.05, 0.1, 0.2),
 )

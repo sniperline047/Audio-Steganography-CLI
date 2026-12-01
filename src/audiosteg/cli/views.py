@@ -2,7 +2,9 @@
 
 import contextlib
 import json
+import math
 import os
+import textwrap
 from collections.abc import Mapping
 from math import floor
 from typing import Any, TextIO
@@ -27,7 +29,17 @@ DUMB_TERMINALS = ("dumb", "unknown")
 NOT_ENCRYPTED = "This message was not encrypted, so anyone could have written it."
 ENCRYPTED = "This message was encrypted."
 MADE_QUIETER = "The result would have been too loud, so the whole file was made quieter ({} of its level)."
+LITTLE_ROOM = (
+    "The message was read back from the MP3 file, but only with little room to spare. Another MP3 "
+    "decoder may fail to read it. A higher bitrate, or a WAV, FLAC, or AIFF file, is safer."
+)
+COMPARE_SNR = "The compare command also counts what MP3 itself changes, so it shows a lower SNR than this."
+GAPLESS = (
+    "Keep the MP3 file as it is. A decoder that ignores its gapless tag (LAME) shifts the sound by about "
+    "1,105 samples and loses the message."
+)
 COLUMN_GAP = 2
+NOTE_WIDTH = 80
 PANEL_FRAME = 6
 FEWEST_DIGITS, MOST_DIGITS = 3, 9
 Rows = list[tuple[str, str]]
@@ -52,6 +64,37 @@ def can_draw(stream: TextIO, plain: bool) -> bool:
 def clean_for_json(text: str) -> str:
     """Replace lone surrogates, which are not valid in JSON text."""
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def mp3_fields(result: HideResult) -> dict[str, Any] | None:
+    """Return how a message was saved in an MP3 file, for JSON, or None for a lossless file."""
+    if result.mp3 is None:
+        return None
+    return {
+        "bitrate_kbps": result.mp3.bitrate,
+        "level": result.mp3.level,
+        "strain": result.mp3.strain,
+        "comfortable": result.mp3.comfortable,
+        "snr_db": result.mp3.snr,
+    }
+
+
+def mp3_rows(result: HideResult) -> Rows:
+    """Return the lines that say how a message was saved in an MP3 file, or none for a lossless file."""
+    if result.mp3 is None:
+        return []
+    algorithm = ALGORITHMS[result.algorithm]
+    level = result.mp3.level
+    strength = algorithm.describe_level(level) if isinstance(algorithm, SignalAlgorithm) else f"{level:g}"
+    snr = "nothing changed" if result.mp3.snr is None else f"{result.mp3.snr:.1f} dB"
+    rows = [
+        ("MP3", f"{result.mp3.bitrate} kbps, read back before saving"),
+        ("Level", f"{strength}, the weakest that survived" if result.mp3.comfortable else strength),
+        ("SNR", f"{snr} (the change for the message)"),
+    ]
+    if result.gain < 1:
+        rows.append(("Volume", f"lowered by {-20 * math.log10(result.gain):.1f} dB to avoid clipping"))
+    return rows
 
 
 def protection(encrypted: bool) -> str:
@@ -189,6 +232,11 @@ class View:
         with contextlib.suppress(OutputClosedError):
             self.err.line(text, style, start)
 
+    def wrapped_note(self, text: str, style: str = "") -> None:
+        """Write a note in lines of at most 80 columns, broken between words."""
+        for line in textwrap.wrap(text, NOTE_WIDTH, break_long_words=False, break_on_hyphens=False):
+            self.note(line, style)
+
     def progress(self, text: str) -> None:
         """Say what is happening, if a person is watching."""
         if self.err.is_terminal and not self.as_json:
@@ -220,6 +268,7 @@ class View:
                 "algorithm": result.algorithm,
                 "encrypted": result.encrypted,
                 "gain": result.gain,
+                "mp3": mp3_fields(result),
             }
             self.show_json("hide", True, fields)
             return
@@ -228,14 +277,21 @@ class View:
         rows = [
             ("Algorithm", result.algorithm),
             ("Encrypted", "yes" if result.encrypted else "no, anyone can read the message"),
+            *mp3_rows(result),
         ]
         fits = not self.out.drawn or self.out.fits_in_panel([output, *rows], path)
         self.out.panel("Message hidden", [output, *rows] if fits else rows, "green")
         if not fits:
             self.out.line("Output:")
             self.out.line(path)
-        if result.gain < 1:
+        if result.gain < 1 and result.mp3 is None:
             self.note(MADE_QUIETER.format(format_gain(result.gain)))
+        if result.mp3 is not None and result.mp3.comfortable:
+            self.wrapped_note(GAPLESS)
+        elif result.mp3 is not None:
+            self.wrapped_note(LITTLE_ROOM, "yellow")
+        if result.mp3 is not None and result.mp3.snr is not None:
+            self.wrapped_note(COMPARE_SNR)
 
     def show_reveal(self, result: RevealResult) -> None:
         """Write the message to stdout and everything else to stderr, the protection line last."""

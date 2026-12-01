@@ -729,6 +729,7 @@ def test_json_describes_the_result(run: Any, make_wav: Callable[..., Path], tmp_
         "algorithm": "lsb",
         "encrypted": False,
         "gain": 1.0,
+        "mp3": None,
     }
 
 
@@ -824,7 +825,7 @@ def test_a_lossy_output_is_refused_before_the_message_is_read(
     result = run("hide", "input.wav", "-o", name, stdin=b"never read")
     assert (result.code, result.output) == (1, "")
     assert "cannot be saved as" in result.errors
-    assert "tiny details that ears do not notice" in result.errors
+    assert "throwing away" in result.errors
     assert "Choose an output name that ends in .wav" in result.errors
     assert sorted(os.listdir(tmp_path)) == ["input.wav"]
 
@@ -907,3 +908,216 @@ def test_odd_output_names_are_refused(
     assert result.code == 1
     assert problem in result.errors
     assert sorted(os.listdir(tmp_path)) == ["input.wav"]
+
+
+OATH = "I solemnly swear that I am up to no good."
+
+
+@pytest.mark.needs_formats
+def test_phase_is_saved_as_mp3_with_what_was_checked(run: Any, tmp_path: Path) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-m", OATH, "-o", "map.mp3", "--bitrate", "128kbps")
+    assert result.code == 0, result.errors
+    assert "MP3: 128 kbps, read back before saving" in result.output
+    assert "Level: 5 degrees, the weakest that survived" in result.output
+    assert "dB (the change for the message)" in result.output
+    assert "gapless tag (LAME)" in result.errors
+    assert decode(str(tmp_path / "map.mp3")) == OATH
+    assert run("reveal", "map.mp3").output == OATH
+    assert run("verify", "map.mp3", "-m", OATH).code == 0
+    assert run("inspect", "map.mp3").code == 0
+    assert run("compare", "sample_long", "map.mp3").code == 0
+
+
+@pytest.mark.needs_formats
+def test_json_describes_the_mp3(run: Any) -> None:
+    result = run("hide", "sample_long", "-a", "echo", "-m", "map", "-o", "map.mp3", "--json")
+    assert result.errors == ""
+    fields = json.loads(result.output)["mp3"]
+    assert fields["bitrate_kbps"] == 192 and fields["level"] in (0.3, 0.4, 0.5)
+    assert fields["comfortable"] is True and fields["strain"] <= 0.5 and fields["snr_db"] > 0
+
+
+@pytest.mark.needs_formats
+def test_a_message_with_little_room_to_spare_is_saved_with_a_warning(
+    run: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audiosteg.core import stego_file
+
+    monkeypatch.setattr(stego_file, "read_back_mp3", lambda *args: 0.9)
+    result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
+    assert result.code == 0, result.errors
+    assert "Level: 90 degrees\n" in result.output
+    assert "only with little room to spare. Another MP3 decoder may fail to read it." in " ".join(
+        result.errors.split()
+    )
+    assert all(len(line) <= 80 for line in result.errors.splitlines())
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(
+    ("words", "error"),
+    [
+        (
+            ["-a", "lsb", "-o", "map.mp3"],
+            "Error: A message hidden with an lsb algorithm cannot be saved as MP3.",
+        ),
+        (
+            ["-a", "echo", "-o", "map.mp3", "--bitrate", "64"],
+            "Error: At 44,100 Hz, echo can be saved at 96, ",
+        ),
+        (
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "144"],
+            "Error: At 44,100 Hz, phase can be saved at 64, ",
+        ),
+        (
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "100"],
+            "Error: --bitrate needs a bitrate of MP3 files",
+        ),
+        (["-a", "phase", "-o", "map.wav", "--bitrate", "128"], "Error: --bitrate is only for an MP3 output"),
+        (
+            ["-a", "phase", "-o", "map.mp3", "--bitrate", "fast"],
+            "Error: --bitrate needs a bitrate of MP3 files",
+        ),
+        (["-a", "phase", "-o", "map.mp3", "--bitrate", "0"], "Error: --bitrate needs a bitrate of MP3 files"),
+    ],
+)
+def test_an_mp3_that_cannot_be_saved_is_refused_before_the_message_is_read(
+    run: Any, tmp_path: Path, words: list[str], error: str
+) -> None:
+    result = run("hide", "sample_long", *words, stdin=b"never read")
+    assert result.code == (2 if error.startswith("Error: --bitrate") else 1)
+    assert result.errors.startswith(error)
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize(("key", "output"), [("phase", "song.stego.mp3"), ("lsb", "song.stego.wav")])
+def test_an_mp3_input_gives_an_mp3_copy_with_an_algorithm_that_survives_it(
+    run: Any, make_sound: Callable[..., Path], tmp_path: Path, key: str, output: str
+) -> None:
+    chooser = random.Random(5)
+    frames = b"".join(
+        chooser.randint(-9000, 9000).to_bytes(2, "little", signed=True) for _ in range(6 * 22050)
+    )
+    make_sound("song.mp3", frames, sample_width=2, frame_rate=22050)
+    assert default_output(str(tmp_path / "song.mp3"), key) == output
+    result = run("hide", "song.mp3", "-a", key, "-m", "map")
+    assert result.code == 0, result.errors
+    assert run("reveal", output).output == "map"
+    if key == "phase":
+        from audiosteg.core.mpeg_file import bitrate_like, measured_bitrate
+
+        measured = measured_bitrate(str(tmp_path / "song.mp3"))
+        assert measured is not None
+        expected = bitrate_like(measured, 22050, 64)
+        assert f"MP3: {expected} kbps" in result.output
+        shown = " ".join(result.errors.split())
+        assert f"The input MP3 has about {measured:.0f} kbps, so the copy uses {expected} kbps" in shown
+
+
+@pytest.mark.needs_formats
+@pytest.mark.needs_crypto
+def test_spread_spectrum_with_a_passphrase_is_refused_at_64_kbps_with_advice(
+    run: Any, key_file: Path
+) -> None:
+    words = ["-a", "spread_spectrum", "-o", "map.mp3", "--bitrate", "64", "--passphrase_file", key_file]
+    result = run("hide", "sample_long", *words, stdin=b"never read")
+    assert result.code == 1
+    assert "Choose 96 kbps or more, or hide with phase, which can be saved at 64 kbps." in result.errors
+
+
+@pytest.mark.needs_formats
+def test_a_lowered_volume_is_said_apart_from_the_snr(run: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from audiosteg.core import stego_file
+
+    hide_in_mp3 = stego_file.hide_in_mp3
+
+    def quieter(*args: Any) -> Any:
+        data, hidden = hide_in_mp3(*args)
+        return data, hidden._replace(gain=0.883)
+
+    monkeypatch.setattr(stego_file, "hide_in_mp3", quieter)
+    result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
+    assert result.code == 0, result.errors
+    assert "Volume: lowered by 1.1 dB to avoid clipping" in result.output
+    assert "made quieter" not in result.errors
+
+
+@pytest.mark.needs_formats
+def test_a_message_too_long_for_every_mp3_algorithm_does_not_suggest_lsb(run: Any, tmp_path: Path) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-m", "x" * 500, "-o", "long.mp3")
+    assert result.code == 1
+    shown = " ".join(result.errors.split())
+    assert "lsb" not in shown
+    assert "No algorithm that can be saved as MP3 holds it here." in shown
+    assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.needs_formats
+def test_a_message_too_long_for_spread_spectrum_suggests_phase_for_mp3(run: Any, tmp_path: Path) -> None:
+    result = run("hide", "sample_long", "-a", "spread_spectrum", "-m", "x" * 100, "-o", "long.mp3")
+    assert result.code == 1
+    assert "Use the algorithm phase, which can hold it" in " ".join(result.errors.split())
+
+
+@pytest.mark.needs_formats
+def test_a_sound_too_short_for_mp3_does_not_suggest_lsb(
+    run: Any, make_samples: Callable[..., Path], tmp_path: Path
+) -> None:
+    make_samples(
+        "short.wav", [random.Random(1).randint(-9000, 9000) for _ in range(44_100)], frame_rate=44_100
+    )
+    result = run("hide", "short.wav", "-a", "spread_spectrum", "-m", "hi", "-o", "a.mp3")
+    assert result.code == 1
+    shown = " ".join(result.errors.split())
+    assert "too short" in shown and "lsb" not in shown
+    assert "No algorithm that can be saved as MP3 holds it here." in shown
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("key", ["echo", "spread_spectrum"])
+def test_a_rate_too_low_for_the_algorithm_suggests_phase_or_a_lossless_file(
+    run: Any, make_samples: Callable[..., Path], key: str
+) -> None:
+    make_samples("low.wav", [random.Random(1).randint(-9000, 9000) for _ in range(8000 * 30)])
+    result = run("hide", "low.wav", "-a", key, "-m", "hi", "-o", "a.mp3")
+    assert result.code == 1
+    assert result.errors.splitlines()[-1] == (
+        "Hide with phase, which can be saved at 64 kbps, or choose an output name that ends in .wav, "
+        ".flac, or .aiff."
+    )
+
+
+@pytest.mark.needs_formats
+@pytest.mark.parametrize("bitrate", ["56", "64"])
+def test_every_bitrate_below_the_lowest_suggests_96_or_phase(run: Any, bitrate: str) -> None:
+    result = run("hide", "sample_long", "-a", "spread_spectrum", "-o", "a.mp3", "--bitrate", bitrate)
+    assert result.code == 1
+    assert result.errors.splitlines()[-1] == (
+        "Choose 96 kbps or more, or hide with phase, which can be saved at 64 kbps."
+    )
+
+
+@pytest.mark.needs_formats
+def test_a_bitrate_with_lsb_says_that_lsb_cannot_be_mp3(run: Any) -> None:
+    result = run("hide", "sample_long", "-a", "lsb", "-o", "a.wav", "--bitrate", "128")
+    assert result.code == 2
+    assert result.errors.startswith(
+        "Error: --bitrate is only for an MP3 output, and lsb cannot be saved as MP3. "
+        "Use phase, spread_spectrum, or echo for an MP3 output."
+    )
+
+
+@pytest.mark.parametrize("bitrate", ["١٢٨", "１２８", "128.0", " "])
+def test_a_bitrate_takes_only_ascii_digits(run: Any, bitrate: str) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-o", "a.mp3", "--bitrate", bitrate)
+    assert result.code == 2
+    assert "--bitrate needs a bitrate of MP3 files" in result.errors
+
+
+@pytest.mark.needs_formats
+def test_hide_says_that_compare_counts_mp3_too(run: Any) -> None:
+    result = run("hide", "sample_long", "-a", "phase", "-m", "map", "-o", "map.mp3")
+    assert result.code == 0
+    assert "also counts what MP3 itself changes" in " ".join(result.errors.split())
+    assert all(len(line) <= 80 for line in result.errors.splitlines())

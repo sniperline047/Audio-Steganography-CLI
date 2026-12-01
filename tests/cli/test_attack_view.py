@@ -171,3 +171,11 @@ def test_a_table_without_rows_shows_its_notes() -> None:
 )
 def test_the_article_follows_how_the_number_is_read(number: int, word: str) -> None:
     assert article(number) == word
+
+
+def test_every_row_left_out_without_soundfile_is_named() -> None:
+    from dataclasses import replace
+
+    view, out = views()
+    show_attack_table(view, replace(TABLE, skipped=("flac", "aiff", "mp3")), None)
+    assert "\nflac, aiff, and mp3 need [formats], so they are left out.\n" in out.getvalue()

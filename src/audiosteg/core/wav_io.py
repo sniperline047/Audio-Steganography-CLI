@@ -360,20 +360,23 @@ def read_sorted_low_bytes(audio: wave.Wave_read, samples: Iterable[int]) -> Iter
 
 
 def check_output_library(audio_format: AudioFormat) -> None:
-    """Refuse FLAC or AIFF output without soundfile, which writes FLAC and reads both back."""
+    """Refuse FLAC, AIFF, or MP3 output without soundfile, which writes FLAC and MP3 and reads all three."""
     if audio_format != WAV:
         from audiosteg.core.other_formats import load_soundfile
 
         load_soundfile(audio_format.name)
 
 
-def check_output_format(input_path: str, output_path: str, holds_message: bool = True) -> AudioFormat:
+def check_output_format(
+    input_path: str, output_path: str, holds_message: bool = True, mp3: bool = False
+) -> AudioFormat:
     """
     Return the format of a new file by its name, and refuse one that cannot hold these samples exactly.
 
     :param holds_message: Whether the file is a copy with a hidden message, or another sound
+    :param mp3: Whether an MP3 file may be saved, because the message is hidden in a way that survives it
     """
-    audio_format = output_format(output_path, holds_message)
+    audio_format = output_format(output_path, holds_message, mp3)
     check_output_library(audio_format)
     channels, sample_width, frame_rate = read_sound_format(input_path)
     check_writable(audio_format, sample_width, channels, frame_rate)

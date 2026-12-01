@@ -63,6 +63,8 @@ class SignalAlgorithm(ABC):
     :param earlier: The algorithms that are detected before it, so their old messages must not stay.
         An old marker of an algorithm for samples is hidden. A file that still holds an old message of an
         algorithm for blocks is refused.
+    :param mp3_levels: The levels to try for an MP3 file, weakest first, or none if MP3 destroys the message
+    :param mp3_lowest_bitrate: The lowest MP3 bitrate, in kbps, at which the message may survive
     """
 
     name: str
@@ -75,6 +77,8 @@ class SignalAlgorithm(ABC):
     weaknesses: tuple[str, ...] = ()
     how: str = ""
     earlier: tuple[Algorithm | SignalAlgorithm, ...] = ()
+    mp3_levels: tuple[float, ...] = ()
+    mp3_lowest_bitrate: int = 96
 
     keyed = False
     pattern_from_passphrase = False
@@ -95,6 +99,10 @@ class SignalAlgorithm(ABC):
     def stored_size(self, container_size: int) -> int:
         """Return how many bytes of a container of this size are hidden after the prefix."""
         return container_size
+
+    def describe_level(self, level: float) -> str:
+        """Return a level in words, such as 30%."""
+        return f"{level:.0%}"
 
     def with_pattern(self, key: bytes) -> SignalAlgorithm:
         """Return the same algorithm with patterns that a key decides. Only some algorithms have them."""

@@ -87,6 +87,7 @@ ECHO = EchoHiding(
     strengths=(
         "The bits are in the sound itself and not in the lowest bits of the samples.",
         "Error correction repairs some bits that are read wrong.",
+        "It can be saved as MP3 with an echo of 30% or more, if hide reads it back first.",
     ),
     weaknesses=(
         "The echo can be heard, like a small room or a slightly metallic sound.",
@@ -96,4 +97,5 @@ ECHO = EchoHiding(
     ),
     how="Each block gets a quiet echo of itself. A short delay means 0, and a longer one means 1.",
     earlier=(LSB, LSB_2, LSB_4, LSB_PARITY),
+    mp3_levels=(0.3, 0.4, 0.5),
 )

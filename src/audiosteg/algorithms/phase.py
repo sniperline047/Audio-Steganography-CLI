@@ -67,6 +67,10 @@ class PhaseCoding(SignalAlgorithm):
         """Return the change that sets every phase exactly."""
         return self.change(sound, shared, 90.0)
 
+    def describe_level(self, level: float) -> str:
+        """Return a margin in words, such as 30 degrees."""
+        return f"{level:g} degrees"
+
     def change(self, sound: Numbers, shared: Numbers, level: float) -> Numbers:
         """Return what turns the phases far enough, faded in and out at the ends of each block."""
         np = load_numpy()
@@ -105,6 +109,7 @@ PHASE = PhaseCoding(
         "It holds four times as much as echo: a minute of CD audio holds about 620 bytes.",
         "Mostly where the waves start changes, though the fades change loudness somewhat too.",
         "Error correction repairs some bits that are read wrong.",
+        "It survives MP3 best: hide can save it as MP3 down to 64 kbps.",
     ),
     weaknesses=(
         "The change may be heard: measured as noise, it is only 7 to 14 dB below the included tune.",
@@ -113,4 +118,6 @@ PHASE = PhaseCoding(
     ),
     how="Each block gets some phases pointed a quarter turn forwards for 1, or backwards for 0.",
     earlier=(LSB, LSB_2, LSB_4, LSB_PARITY, ECHO, SPREAD_SPECTRUM),
+    mp3_levels=(5.0, 30.0, 60.0, 90.0),
+    mp3_lowest_bitrate=64,
 )

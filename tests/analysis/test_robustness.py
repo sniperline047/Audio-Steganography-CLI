@@ -59,6 +59,7 @@ def test_lsb_survives_invert_but_not_noise(make_samples: Callable[..., Path], tm
     assert len(list(folder.iterdir())) == 6
 
 
+@pytest.mark.needs_formats
 def test_the_usual_table_leaves_out_mono_for_one_channel_and_adds_lossless_rows(
     make_samples: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -80,6 +81,7 @@ def test_the_usual_table_leaves_out_mono_for_one_channel_and_adds_lossless_rows(
         "cut_end:0.5s",
         "low_pass:4000Hz",
         "low_pass:8000Hz",
+        "mp3:128kbps",
     ]
 
 
@@ -89,7 +91,8 @@ def test_lossless_rows_are_left_out_without_soundfile(
     monkeypatch.setattr(robustness, "has_soundfile", lambda: False)
     cover = make_samples("cover.wav", noise(4000), channels=2)
     table = survival_table(str(cover), "map", str(tmp_path), keys=("lsb",))
-    assert table.skipped == ("flac", "aiff")
+    assert table.skipped == ("flac", "aiff", "mp3")
+    assert not any(row.label.startswith("mp3") for row in table.rows)
     assert table.rows[-1].label == "mono"
     mixed = table.rows[-1].cells[0]
     assert mixed is not None and mixed.outcome == NOT_FOUND
