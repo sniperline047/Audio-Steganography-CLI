@@ -11,7 +11,9 @@ import pytest
 from conftest import ALL, EVERY_KEY, PROJECT_ROOT
 
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.analysis.walkthrough import DEMO_SEED
 from audiosteg.cli.explain_view import show_letter
+from audiosteg.cli.signal_view import TINY_SUMS, TINY_WAVES
 from audiosteg.core.algorithm import Algorithm
 
 
@@ -344,4 +346,47 @@ def test_a_path_with_spaces_is_never_broken(run: Any, make_wav: Callable[..., Pa
     make_wav(name)
     shown = run("explain", "lsb", "--file", name, "--plain", terminals=ALL, columns=40)
     assert shown.code == 0
-    assert f"\n{Path(name)},\n" in shown.output
+    assert any(line.endswith(f"{Path(name)},") for line in shown.output.splitlines())
+
+
+@pytest.mark.parametrize("letter", ["\t", "\x1f", "\xa0", "　", " "])
+def test_a_letter_of_spaces_or_controls_is_shown_whole(run: Any, letter: str) -> None:
+    piped = run("explain", "lsb", "--plain", "--letter", letter)
+    result = run("explain", "lsb", "--plain", "--letter", letter, terminals=ALL, columns=30)
+    shown = show_letter(letter).encode("unicode_escape").decode("ascii") if not letter.isprintable() else None
+    quoted = shown or show_letter(letter)
+    lines = result.output.splitlines()
+    assert sum(quoted in line for line in lines) == 2
+    assert "The character" in next(line for line in lines if quoted in line)
+    assert sum(quoted in line for line in piped.output.splitlines()) == 2
+
+
+def test_the_demo_seed_is_never_broken(run: Any) -> None:
+    result = run("explain", "lsb_keyed", "--plain", terminals=ALL, columns=40)
+    assert any(f'"{DEMO_SEED}"' in line for line in result.output.splitlines())
+
+
+@pytest.mark.parametrize("key", EVERY_KEY)
+def test_only_long_words_and_rows_pass_the_narrowest_width(run: Any, key: str) -> None:
+    result = run("explain", key, "--plain", terminals=ALL, columns=20)
+    lines = result.output.splitlines()
+    too_long = [line for line in lines if len(line) > 20 and not re.fullmatch(r" .*|[-+ ]+", line)]
+    assert too_long == [line for line in too_long if " " not in line.removeprefix("- ")]
+
+
+@pytest.mark.parametrize(
+    ("key", "kept"),
+    [
+        pytest.param("spread_spectrum", TINY_SUMS, marks=pytest.mark.needs_signal),
+        pytest.param("phase", TINY_WAVES, marks=pytest.mark.needs_signal),
+    ],
+)
+def test_tiny_examples_stay_on_one_line(run: Any, key: str, kept: tuple[str, ...]) -> None:
+    lines = run("explain", key, "--plain", terminals=ALL, columns=20).output.splitlines()
+    assert all(any(text in line for line in lines) for text in kept)
+    chips = (
+        next(line for line in lines if line.startswith("+ ") or line.startswith("- -"))
+        if key != "phase"
+        else ""
+    )
+    assert key == "phase" or len(chips.split()) >= 16

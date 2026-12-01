@@ -23,6 +23,7 @@ from audiosteg.cli.logo import MINIMUM_WIDTH, draw_logo, plain_title
 from audiosteg.cli.results import HideResult, RevealResult, VerifyResult
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.signal_algorithm import SignalAlgorithm
+from audiosteg.errors import MissingLibraryError
 from audiosteg.utils.text import escape_text
 
 DRAWING_CHARACTERS = "╭─╮│╰╯▀▄"
@@ -44,6 +45,7 @@ NOTE_WIDTH = 80
 PANEL_FRAME = 6
 FEWEST_DIGITS, MOST_DIGITS = 3, 9
 NARROWEST = 20
+INSTALL_COMMAND = r'pip install "[^"]*"'
 BULLET = "- "
 Rows = list[tuple[str, str]]
 
@@ -64,21 +66,30 @@ def can_draw(stream: TextIO, plain: bool) -> bool:
     return True
 
 
+def shown_width(text: str) -> int:
+    """Return how many columns text takes once it is escaped for the terminal."""
+    return cell_len(escape_text(text))
+
+
 def wrap_prose(text: str, width: int, keep: tuple[str, ...] = ()) -> list[str]:
     """
-    Break text between words into lines of at most width columns where possible.
+    Break text at spaces into lines of at most width columns, as escaped, where possible.
 
-    A word longer than a line stays whole, and so does every text in keep, such as a path with spaces.
-    A line that starts with "- " continues with two spaces under its first word.
+    Only the ASCII space breaks a line, so tabs, control characters, and other spaces stay where they
+    are. A word longer than a line stays whole, and so does every text in keep, such as a file name
+    with spaces. A line that starts with "- " keeps its first word and continues two spaces in.
     """
     pieces = "|".join(re.escape(piece) for piece in sorted(filter(None, keep), key=len, reverse=True))
-    words = re.findall(rf"(?:{pieces}|\S)+" if pieces else r"\S+", text)
-    if cell_len(text) <= width or not words:
+    words = re.findall(rf"(?:{pieces}|[^ ])+" if pieces else r"[^ ]+", text)
+    if shown_width(text) <= width or not words:
         return [text]
-    indent = " " * len(BULLET) if text.startswith(BULLET) else ""
+    indent = ""
+    if text.startswith(BULLET) and words[0] == BULLET.strip() and len(words) > 1:
+        indent = " " * len(BULLET)
+        words = [f"{BULLET}{words[1]}", *words[2:]]
     lines = [words[0]]
     for word in words[1:]:
-        if cell_len(lines[-1]) + 1 + cell_len(word) <= width:
+        if shown_width(lines[-1]) + 1 + shown_width(word) <= width:
             lines[-1] = f"{lines[-1]} {word}"
         else:
             lines.append(f"{indent}{word}")
@@ -203,13 +214,13 @@ class Screen:
         else:
             self.write(f"{shown.plain}\n")
 
-    def prose(self, text: str, keep: tuple[str, ...] = ()) -> None:
+    def prose(self, text: str, keep: tuple[str, ...] = (), style: str = "") -> None:
         """Write sentences, broken between words to fit a terminal. Elsewhere they stay on one line."""
         if not self.is_terminal:
-            self.line(text)
+            self.line(text, style)
             return
         for line in wrap_prose(text, max(self.console.width, NARROWEST), keep):
-            self.line(line)
+            self.line(line, style)
 
     def spans(self, *spans: tuple[str, str]) -> None:
         """Write one line of escaped texts, each with its style, in colour if possible."""
@@ -264,6 +275,11 @@ class View:
         with contextlib.suppress(OutputClosedError):
             self.err.line(text, style, start)
 
+    def prose_note(self, text: str, style: str = "") -> None:
+        """Write a note broken to fit a terminal, keeping install commands whole. Nobody has to see it."""
+        with contextlib.suppress(OutputClosedError):
+            self.err.prose(text, tuple(re.findall(INSTALL_COMMAND, text)), style)
+
     def wrapped_note(self, text: str, style: str = "") -> None:
         """Write a note in lines of at most 80 columns, broken between words."""
         for line in textwrap.wrap(text, NOTE_WIDTH, break_long_words=False, break_on_hyphens=False):
@@ -287,9 +303,10 @@ class View:
             }
             self.show_json(command, False, {"error": details})
             return
-        self.note(f"Error: {explain(error)}", "bold red")
+        write = self.prose_note if isinstance(error, MissingLibraryError) else self.note
+        write(f"Error: {explain(error)}", "bold red")
         if hint is not None:
-            self.note(hint)
+            write(hint)
 
     def show_hide(self, result: HideResult) -> None:
         """Show where a message was hidden."""

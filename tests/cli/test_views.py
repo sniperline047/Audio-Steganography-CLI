@@ -244,7 +244,22 @@ def test_a_removed_current_folder_does_not_turn_success_into_failure(
         ),
         ("a b c d e f g h i j", ("b c", "b c d e"), ["a b c d e", "f g h i j"]),
         ("🎵🎵🎵 🎵🎵🎵", (), ["🎵🎵🎵", "🎵🎵🎵"]),
+        ("- " + "x" * 12 + " tail", (), ["- " + "x" * 12, "  tail"]),
+        ("-x yy zz aa bb", (), ["-x yy zz", "aa bb"]),
+        ("a\tb c\td e", (), ["a\tb c\td", "e"]),
+        ("a\xa0b\u3000c d e", (), ["a\xa0b\u3000c", "d e"]),
     ],
 )
 def test_prose_is_broken_only_between_words(text: str, keep: tuple[str, ...], lines: list[str]) -> None:
     assert wrap_prose(text, 10, keep) == lines
+
+
+def test_a_missing_library_is_explained_in_lines_that_fit(run: Any, no_numpy: None) -> None:
+    result = run("explain", "echo", terminals=ALL, columns=30, NO_COLOR="1")
+    assert result.code == 1
+    lines = result.errors.splitlines()
+    assert any('pip install ".[signal]"' in line for line in lines)
+    assert all(len(line) <= 30 or 'pip install ".[signal]"' in line for line in lines)
+    piped = run("explain", "echo").errors.splitlines()
+    assert " ".join(lines).split() == " ".join(piped).split()
+    assert piped[0].startswith("Error: This algorithm needs an optional library (NumPy).")

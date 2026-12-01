@@ -100,23 +100,23 @@ def record() -> list[tuple[float, str]]:
     time = 0.5
     with tempfile.TemporaryDirectory() as folder:
         for command in COMMANDS:
-            events.append((time, PROMPT))
+            events.append((round(time, 3), PROMPT))
             for character in command:
                 time += TYPING
-                events.append((time, character))
+                events.append((round(time, 3), character))
             time += AFTER_TYPING
-            events.append((time, "\r\n"))
+            events.append((round(time, 3), "\r\n"))
             time += 0.1
-            events.append((time, run_in_terminal(command, Path(folder))))
+            events.append((round(time, 3), run_in_terminal(command, Path(folder))))
             time += AFTER_OUTPUT
-    events.append((time, PROMPT))
+    events.append((round(time, 3), PROMPT))
     return events
 
 
 def write_cast(events: list[tuple[float, str]]) -> None:
     """Write the events as an asciicast v2 file."""
     header = {"version": 2, "width": WIDTH, "height": HEIGHT, "env": {"TERM": ENVIRONMENT["TERM"]}}
-    lines = [json.dumps(header), *(json.dumps([round(time, 3), "o", text]) for time, text in events)]
+    lines = [json.dumps(header), *(json.dumps([time, "o", text]) for time, text in events)]
     CAST.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 

@@ -48,7 +48,7 @@ def show_step(view: View, title: str, *lines: str, keep: tuple[str, ...] = ()) -
     Sentences are broken to fit a terminal, without breaking the texts in keep. Lines that start with
     a space, such as commands and rows of numbers, are never broken.
     """
-    view.out.spans((title, "bold cyan"))
+    view.out.prose(title, style="bold cyan")
     for line in lines:
         if line.startswith(" "):
             view.out.line(line)
@@ -63,13 +63,23 @@ def show_character(view: View, letter: str, data: bytes) -> None:
         "Step 1: turn the character into bits",
         f"The character {show_letter(letter)} is {count_word(len(data), 'byte')} in UTF-8:",
         *[f"  {byte:#04x} = {byte:08b}" for byte in data],
+        keep=(show_letter(letter),),
     )
+
+
+def included_names() -> dict[str, str]:
+    """Return the words that describe the included tunes, by their paths."""
+    return {SAMPLE_FILE: "the included tune", SAMPLE_FILES[LONG_SAMPLE_WORD]: "the longer included tune"}
 
 
 def source_name(path: str) -> str:
     """Return the name of the file that the sound comes from."""
-    names = {SAMPLE_FILE: "the included tune", SAMPLE_FILES[LONG_SAMPLE_WORD]: "the longer included tune"}
-    return names.get(path) or display_path(path)
+    return included_names().get(path) or display_path(path)
+
+
+def file_name_kept(path: str) -> tuple[str, ...]:
+    """Return the name of a file of the person, which must not be broken, or nothing for an included tune."""
+    return () if path in included_names() else (display_path(path),)
 
 
 def show_place(view: View, path: str, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -86,7 +96,7 @@ def show_place(view: View, path: str, walkthrough: Walkthrough, algorithm: Algor
             f"{count_word(count, 'sample')} of {name}, from {time} on (frame {walkthrough.first_frame:,})."
         )
         where = [place, *silence, FROM_THE_START]
-    show_step(view, "Step 2: take real samples", *where, keep=(name,))
+    show_step(view, "Step 2: take real samples", *where, keep=(*file_name_kept(path), f'"{DEMO_SEED}"'))
 
 
 def show_changes(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -112,6 +122,7 @@ def show_result(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> N
         f"{changed} of {count_word(len(walkthrough.changes), 'sample')} changed, by at most {largest} here. "
         f"This algorithm can change a sample by at most {largest_possible_change(algorithm)}, "
         f"out of {walkthrough.format.full_scale:,}.",
+        keep=(show_letter(walkthrough.read_back),),
     )
 
 
@@ -141,7 +152,7 @@ def show_steps(
     pause: Callable[[], None] | None,
 ) -> None:
     """Show the name of an algorithm and every step, with a pause between them if that is wanted."""
-    view.out.spans((algorithm.name, "bold"))
+    view.out.prose(algorithm.name, style="bold")
     view.out.prose(algorithm.explanation)
     for number, step in enumerate(steps):
         if pause is not None and number:

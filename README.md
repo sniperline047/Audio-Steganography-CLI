@@ -83,7 +83,7 @@ On Windows, use `py -m venv .venv` and `.venv\Scripts\activate` for the first tw
 <details>
 <summary><b>Good to know</b></summary>
 
-- `".[crypto,signal]"` adds the `echo`, `spread_spectrum`, and `phase` algorithms too, through [NumPy](https://numpy.org/). Everything else works without it.
+- `".[crypto,signal]"` adds the `echo`, `spread_spectrum`, and `phase` algorithms too, through [NumPy](https://numpy.org/). `[formats]` brings NumPy as well, so it adds them too. Everything else works without NumPy.
 - `".[crypto,formats]"` adds FLAC, AIFF, and MP3 files, through [soundfile](https://python-soundfile.readthedocs.io/). WAV files work without it. Want everything? `".[crypto,signal,formats]"`.
 - `[crypto]` adds encryption through the [cryptography](https://cryptography.io/) library. If it won't install, for example on a Mac with an Intel processor, use `.` instead of `".[crypto]"`. Everything except passphrases still works.
 - To try it without installing, from the project folder: `uv run --extra crypto audiosteg`.
@@ -264,7 +264,7 @@ The included tune is 378 KB as a WAV file and `map.flac` is 114 KB, with the sam
 
 ### 9. Soak the map into an MP3
 
-Saving an MP3 needs both the `[signal]` and `[formats]` extras. MP3 makes files small in another way: it doesn't keep the samples at all. It splits the sound into bands of pitches, rounds each band as much as ears allow, and rebuilds every sample from those rounded bands. On the longer tune at 128 kbps, the rebuilt samples are a median of 84 steps off, so the lowest bit is right only half the time, which is pure chance. The `lsb` family writes in exactly those lowest bits, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
+Saving an MP3 needs the `[formats]` extra, which includes NumPy too. MP3 makes files small in another way: it doesn't keep the samples at all. It splits the sound into bands of pitches, rounds each band as much as ears allow, and rebuilds every sample from those rounded bands. On the longer tune at 128 kbps, the rebuilt samples are a median of 84 steps off, so the lowest bit is right only half the time, which is pure chance. The `lsb` family writes in exactly those lowest bits, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
 
 ```bash
 audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.mp3

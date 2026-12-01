@@ -4,7 +4,7 @@ All notable changes to this project are written down here. The format follows [K
 
 ## 2.0.0 - 2026-12-01
 
-The first release since the 2019 college project, rebuilt as the installable `audiosteg` package.
+The first tagged release, after the 2019 college project, rebuilt as the installable `audiosteg` package.
 
 ### Added
 
