@@ -100,7 +100,7 @@ A message of `echo`, `spread_spectrum`, or `phase` is detected only where NumPy 
 
 A message of `lsb_matching` is the same as one of `lsb` to a reader, so it is always reported as `lsb`, even with `-a lsb_matching`.
 
-A message of `spread_spectrum` or `phase` is also found in sound that was turned upside down (every sample `x` became `-x`, which ears cannot hear): if nothing is found the right way up, the same blocks are read the other way round, with the same checks. Then `reveal` and `verify` add the line `The sound was upside down, so it was read the other way round.` A file without a message is still a file without a message. See [Robustness](robustness.md).
+A message of `spread_spectrum` or `phase` is also found in sound that was turned upside down (every sample `x` became `-x`, which ears cannot hear): if no header is found as the sound is, the same blocks are read the other way round, with the same checks. With a passphrase, the way that gives the salt is used for the rest. Then `reveal` and `verify` add the line `The sound was upside down, so it was read the other way round.` A file without a message is still a file without a message. See [Robustness](robustness.md).
 
 In a file or a pipe, the message is written exactly, as UTF-8, with nothing added at the end. A terminal shows characters that could control it as escape codes such as `\x1b`, adds a newline, and shows the line about encryption last. If only stderr is a terminal, that line starts with an empty line, so that the two do not run together. Invisible joiners are also escaped, so some combined emoji appear as separate emoji and a code such as `\u200d`.
 
