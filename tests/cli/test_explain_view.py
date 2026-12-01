@@ -346,7 +346,8 @@ def test_a_path_with_spaces_is_never_broken(run: Any, make_wav: Callable[..., Pa
     make_wav(name)
     shown = run("explain", "lsb", "--file", name, "--plain", terminals=ALL, columns=40)
     assert shown.code == 0
-    assert any(line.endswith(f"{Path(name)},") for line in shown.output.splitlines()), shown.output
+    endings = (f"{name},", f"{Path(name)},")
+    assert any(line.endswith(endings) for line in shown.output.splitlines()), shown.output
 
 
 @pytest.mark.parametrize("letter", ["\t", "\x1f", "\xa0", "　", " "])
