@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections.abc import Callable
+from functools import partial
 
 from audiosteg.algorithms.echo import EchoHiding
 from audiosteg.algorithms.phase import PhaseCoding
@@ -45,9 +46,12 @@ def check_options(args: argparse.Namespace) -> None:
         raise UsageError("--step needs a terminal.")
 
 
-def wait_for_enter() -> None:
+def wait_for_enter(view: View) -> None:
     """Wait until the person wants to continue."""
-    ask_line(CONTINUE)
+    *before, last = view.err.fitted(CONTINUE)
+    for line in before:
+        view.note(line)
+    ask_line(last)
 
 
 def suitable_sample(key: str) -> str:
@@ -113,7 +117,7 @@ def run(args: argparse.Namespace, view: View) -> int:
     """Run the command. Return the exit code."""
     check_options(args)
     letter = DEFAULT_LETTER if args.letter is None else args.letter
-    explain(view, args.algorithm, letter, args.file, wait_for_enter if args.step else None)
+    explain(view, args.algorithm, letter, args.file, partial(wait_for_enter, view) if args.step else None)
     return 0
 
 

@@ -391,3 +391,27 @@ def test_tiny_examples_stay_on_one_line(run: Any, key: str, kept: tuple[str, ...
         else ""
     )
     assert key == "phase" or len(chips.split()) >= 16
+
+
+@pytest.mark.parametrize("columns", [20, 24, 30, 34, 40])
+def test_a_space_letter_stays_whole_at_every_width(run: Any, columns: int) -> None:
+    lines = run(
+        "explain", "lsb", "--plain", "--letter", " ", terminals=ALL, columns=columns
+    ).output.splitlines()
+    assert sum("' '" in line for line in lines) == 2
+
+
+@pytest.mark.parametrize("columns", [20, 40])
+def test_only_the_code_point_of_a_joining_mark_is_kept_whole(run: Any, columns: int) -> None:
+    lines = run("explain", "lsb", "--plain", "--letter", "́", terminals=ALL, columns=columns).output
+    shown = lines.splitlines()
+    assert sum("U+0301" in line for line in shown) == 2
+    assert all(len(line) <= columns for line in shown if not line.startswith(" ") and " " in line.strip())
+
+
+def test_samples_that_already_held_the_bits_are_wrapped(run: Any, make_samples: Any) -> None:
+    make_samples("a.wav", [1000] * 64)
+    words = ("explain", "lsb", "--file", "a.wav", "--letter", "\0", "--plain")
+    shown = run(*words, terminals=ALL, columns=20).output.splitlines()
+    start = shown.index("These samples")
+    assert shown[start : start + 3] == ["These samples", "already held the", "bits, so nothing had"]

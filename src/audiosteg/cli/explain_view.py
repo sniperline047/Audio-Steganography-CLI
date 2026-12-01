@@ -23,12 +23,24 @@ ALREADY_HELD = (
 )
 
 
+def is_mark(letter: str) -> bool:
+    """Return whether a character is a mark that joins the character before it."""
+    return unicodedata.category(letter).startswith("M")
+
+
+def letter_kept(letter: str) -> tuple[str, ...]:
+    """Return the part of a shown character that must not be broken: its quotes or its code point."""
+    if is_mark(letter):
+        return (f"U+{ord(letter):04X}",)
+    quote = '"' if letter == "'" else "'"
+    return (f"{quote}{letter}{quote}",)
+
+
 def show_letter(letter: str) -> str:
     """Return a character in quotes. A mark that joins the character before it is named instead."""
-    if unicodedata.category(letter).startswith("M"):
-        return f"U+{ord(letter):04X}, which joins the character before it,"
-    quote = '"' if letter == "'" else "'"
-    return f"{quote}{letter}{quote}"
+    if is_mark(letter):
+        return f"{letter_kept(letter)[0]}, which joins the character before it,"
+    return letter_kept(letter)[0]
 
 
 def show_list(view: View) -> None:
@@ -63,7 +75,7 @@ def show_character(view: View, letter: str, data: bytes) -> None:
         "Step 1: turn the character into bits",
         f"The character {show_letter(letter)} is {count_word(len(data), 'byte')} in UTF-8:",
         *[f"  {byte:#04x} = {byte:08b}" for byte in data],
-        keep=(show_letter(letter),),
+        keep=letter_kept(letter),
     )
 
 
@@ -122,7 +134,7 @@ def show_result(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> N
         f"{changed} of {count_word(len(walkthrough.changes), 'sample')} changed, by at most {largest} here. "
         f"This algorithm can change a sample by at most {largest_possible_change(algorithm)}, "
         f"out of {walkthrough.format.full_scale:,}.",
-        keep=(show_letter(walkthrough.read_back),),
+        keep=letter_kept(walkthrough.read_back),
     )
 
 

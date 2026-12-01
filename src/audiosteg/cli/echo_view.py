@@ -9,6 +9,7 @@ from audiosteg.analysis.signal_walkthrough import SignalWalkthrough
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD
 from audiosteg.cli.explain_view import (
     file_name_kept,
+    letter_kept,
     show_character,
     show_letter,
     show_sentences,
@@ -127,9 +128,9 @@ def show_reading(view: View, walkthrough: EchoWalkthrough, algorithm: EchoHiding
         view.out.line(describe_peaks(block, algorithm))
     right, total = walkthrough.right_bits, len(walkthrough.blocks)
     letter = walkthrough.read_back
-    shown = (show_letter(letter),) if letter is not None else ()
-    result = f", which gives {shown[0]}" if shown else ""
-    view.out.prose(f"{right} of {count_word(total, 'bit')} read right{result}.", shown)
+    result = f", which gives {show_letter(letter).removesuffix(',')}" if letter is not None else ""
+    kept = letter_kept(letter) if letter is not None else ()
+    view.out.prose(f"{right} of {count_word(total, 'bit')} read right{result}.", kept)
     view.out.prose(ALL_RIGHT if right == total else SOME_WRONG)
 
 

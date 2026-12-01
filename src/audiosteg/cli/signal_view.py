@@ -8,7 +8,14 @@ from audiosteg.algorithms.spread_spectrum import PREFIX_BLOCKS, SpreadSpectrum
 from audiosteg.analysis.signal_walkthrough import SHIFTS, ScoredBlock, SignalWalkthrough
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD
 from audiosteg.cli.echo_view import ALL_RIGHT, show_place
-from audiosteg.cli.explain_view import show_character, show_letter, show_sentences, show_step, show_steps
+from audiosteg.cli.explain_view import (
+    letter_kept,
+    show_character,
+    show_letter,
+    show_sentences,
+    show_step,
+    show_steps,
+)
 from audiosteg.cli.views import View, clean_for_json, count_word, describe, format_gain
 from audiosteg.cli.waveform_view import blocks_for, draw_waveform
 from audiosteg.core.signal_algorithm import SignalAlgorithm
@@ -109,9 +116,9 @@ def show_bits_read(view: View, walkthrough: SignalWalkthrough, title: str) -> No
         view.out.line(describe_scores(block))
     right, total = walkthrough.right_bits, len(walkthrough.blocks)
     letter = walkthrough.read_back
-    shown = (show_letter(letter),) if letter is not None else ()
-    result = f", which gives {shown[0]}" if shown else ""
-    view.out.prose(f"{right} of {count_word(total, 'bit')} read right{result}.", shown)
+    result = f", which gives {show_letter(letter).removesuffix(',')}" if letter is not None else ""
+    kept = letter_kept(letter) if letter is not None else ()
+    view.out.prose(f"{right} of {count_word(total, 'bit')} read right{result}.", kept)
     view.out.prose(ALL_RIGHT if right == total else SOME_WRONG)
 
 

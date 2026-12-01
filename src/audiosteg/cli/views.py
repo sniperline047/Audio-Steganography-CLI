@@ -214,12 +214,15 @@ class Screen:
         else:
             self.write(f"{shown.plain}\n")
 
+    def fitted(self, text: str, keep: tuple[str, ...] = ()) -> list[str]:
+        """Return sentences broken between words to fit a terminal. Elsewhere they stay on one line."""
+        if not self.is_terminal:
+            return [text]
+        return wrap_prose(text, max(self.console.width, NARROWEST), keep)
+
     def prose(self, text: str, keep: tuple[str, ...] = (), style: str = "") -> None:
         """Write sentences, broken between words to fit a terminal. Elsewhere they stay on one line."""
-        if not self.is_terminal:
-            self.line(text, style)
-            return
-        for line in wrap_prose(text, max(self.console.width, NARROWEST), keep):
+        for line in self.fitted(text, keep):
             self.line(line, style)
 
     def spans(self, *spans: tuple[str, str]) -> None:
