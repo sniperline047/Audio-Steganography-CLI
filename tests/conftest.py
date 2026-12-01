@@ -281,6 +281,21 @@ def make_samples(make_wav: Callable[..., Path]) -> Callable[..., Path]:
 
 
 @pytest.fixture
+def turn_upside_down(tmp_path: Path) -> Callable[..., Path]:
+    """Return a function that writes a copy of a sound with every sample x turned into -x, as invert does."""
+
+    def turn(path: Path | str, name: str = "upside_down.wav") -> Path:
+        from audiosteg.analysis.attacks import damage, parse_spell
+        from audiosteg.core.wav_io import read_audio, write_audio
+
+        output = tmp_path / name
+        write_audio(str(path), str(output), damage(read_audio(str(path)), [parse_spell("invert")]), False)
+        return output
+
+    return turn
+
+
+@pytest.fixture
 def make_pair(make_samples: Callable[..., Path]) -> Callable[..., tuple[str, str]]:
     """Return a function that creates a.wav and b.wav from two lists of numbers."""
 

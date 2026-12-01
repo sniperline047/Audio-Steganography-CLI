@@ -50,6 +50,8 @@ from audiosteg.errors import (
 from audiosteg.utils.output_path import check_output_path, normalize_output_path
 from audiosteg.utils.safe_write import safe_output
 
+NO_MESSAGE = "No hidden message was found. Check the file and the algorithm."
+
 
 class Mp3Check(NamedTuple):
     """
@@ -388,13 +390,13 @@ def read_back_mp3(
     sound = signal_file.sound_in_memory(decoded)
     try:
         if passphrase_bytes is not None and has_passphrase_pattern(algorithm):
-            found, strain = signal_keyed.read_message_strain(sound, passphrase_bytes, algorithm)
+            found, strain, _ = signal_keyed.read_message(sound, passphrase_bytes, algorithm)
         else:
             header_found = signal_file.find_header(sound, algorithm)
             if header_found is None:
                 return None
-            header, header_strain = header_found
-            restored = signal_file.read_container(sound, algorithm, header)
+            header, header_strain, upside_down = header_found
+            restored = signal_file.read_container(sound, algorithm, header, upside_down)
             found = open_container(restored.data, passphrase_bytes)
             strain = max(header_strain, restored.strain)
     except StegoError:
@@ -448,14 +450,61 @@ def read_header(path: str, algorithm: Algorithm | SignalAlgorithm) -> Header | N
         return find_header(audio, path, algorithm)
 
 
-def read_container(
-    audio: wave.Wave_read, path: str, algorithm: Algorithm | SignalAlgorithm, header: Header
-) -> bytes:
-    """Read the whole container that a header describes, or as much of it as there is."""
-    if isinstance(algorithm, SignalAlgorithm):
-        sound = signal_file.sound_in_file(audio, path)
-        return signal_file.read_container(sound, algorithm, header).data
-    return read_hidden_bytes(audio, algorithm, header.container_size)
+class Revealed(NamedTuple):
+    """
+    A message that was read.
+
+    :param upside_down: Whether it was read from the sound turned upside down
+    """
+
+    message: str
+    upside_down: bool = False
+
+
+def reveal_in_sound(
+    sound: signal_file.Sound,
+    algorithm: SignalAlgorithm,
+    passphrase: str | None,
+    passphrase_bytes: bytes | None,
+) -> Revealed:
+    """Read a message hidden in whole blocks of sound, as the sound is or upside down."""
+    found = signal_file.find_header(sound, algorithm)
+    if found is None and passphrase_bytes is not None and has_passphrase_pattern(algorithm):
+        opened = signal_keyed.read_message(sound, passphrase_bytes, algorithm)
+        return Revealed(bytes_to_message(opened.message), opened.upside_down)
+    if found is None:
+        raise NoMessageError(NO_MESSAGE)
+    check_passphrase_use(found.header, passphrase)
+    restored = signal_file.read_container(sound, algorithm, found.header, found.upside_down)
+    return Revealed(bytes_to_message(open_container(restored.data, passphrase_bytes)), found.upside_down)
+
+
+def reveal(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str | None = None) -> Revealed:
+    """
+    Read a hidden message from an audio file, and say how it was read.
+
+    :param path: Path to the encoded audio file
+    :param algorithm: The algorithm that was used to hide the message
+    :param passphrase: The passphrase of an encrypted message
+    """
+    check_algorithm(algorithm)
+    check_key(algorithm, passphrase)
+    passphrase_bytes = None if passphrase is None else crypto.passphrase_to_bytes(passphrase)
+    with open_audio(path) as audio:
+        if isinstance(algorithm, SignalAlgorithm):
+            sound = signal_file.sound_in_file(audio, path)
+            return reveal_in_sound(sound, algorithm, passphrase, passphrase_bytes)
+        if algorithm.keyed and passphrase_bytes is not None:
+            samples = count_sample_bytes(audio, path) // audio.getsampwidth()
+            return Revealed(bytes_to_message(keyed.read_message(audio, samples, passphrase_bytes, algorithm)))
+        header = find_header(audio, path, algorithm)
+        if header is None:
+            raise NoMessageError(NO_MESSAGE)
+        check_passphrase_use(header, passphrase)
+        container = read_hidden_bytes(audio, algorithm, header.container_size)
+    if len(container) < header.container_size:
+        raise DamagedMessageError("The audio file ends before the hidden message does.")
+    return Revealed(bytes_to_message(open_container(container, passphrase_bytes)))
 
 
 def decode(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str | None = None) -> str:
@@ -467,22 +516,4 @@ def decode(path: str, algorithm: Algorithm | SignalAlgorithm, *, passphrase: str
     :param passphrase: The passphrase of an encrypted message
     :return: The hidden message
     """
-    check_algorithm(algorithm)
-    check_key(algorithm, passphrase)
-    passphrase_bytes = None if passphrase is None else crypto.passphrase_to_bytes(passphrase)
-    with open_audio(path) as audio:
-        if isinstance(algorithm, Algorithm) and algorithm.keyed and passphrase_bytes is not None:
-            samples = count_sample_bytes(audio, path) // audio.getsampwidth()
-            return bytes_to_message(keyed.read_message(audio, samples, passphrase_bytes, algorithm))
-        header = find_header(audio, path, algorithm)
-        if header is None and passphrase_bytes is not None and has_passphrase_pattern(algorithm):
-            sound = signal_file.sound_in_file(audio, path)
-            return bytes_to_message(signal_keyed.read_message(sound, passphrase_bytes, algorithm))
-        if header is None:
-            raise NoMessageError("No hidden message was found. Check the file and the algorithm.")
-        check_passphrase_use(header, passphrase)
-        container = read_container(audio, path, algorithm, header)
-
-    if len(container) < header.container_size:
-        raise DamagedMessageError("The audio file ends before the hidden message does.")
-    return bytes_to_message(open_container(container, passphrase_bytes))
+    return reveal(path, algorithm, passphrase=passphrase).message

@@ -82,6 +82,7 @@ class SignalAlgorithm(ABC):
 
     keyed = False
     pattern_from_passphrase = False
+    reads_a_sign = False
     detectable = True
     reads_like = None
     bits_per_byte = 1
@@ -163,4 +164,15 @@ class SignalAlgorithm(ABC):
 
     def read_bits(self, blocks: Numbers, first_block: int = 0) -> list[int]:
         """Return the hidden bit of each block. A block that looks like neither counts as 0."""
-        return [int(one > zero) for zero, one in self.find_signs(blocks, first_block).tolist()]
+        return decide_bits(self.find_signs(blocks, first_block))
+
+
+def decide_bits(signs: Numbers, upside_down: bool = False) -> list[int]:
+    """
+    Return the bit of each block from what find_signs measured. A block that looks like neither counts as 0.
+
+    :param upside_down: Whether to read every block as if the sound were turned upside down. For an
+        algorithm that reads a sign, its two numbers swap places when the sound does, so this gives the bits
+        of the sound upside down without measuring it again.
+    """
+    return [int(zero > one if upside_down else one > zero) for zero, one in signs.tolist()]

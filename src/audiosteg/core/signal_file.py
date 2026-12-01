@@ -5,7 +5,7 @@ from __future__ import annotations
 import wave
 from collections.abc import Callable, Iterator
 from itertools import chain, combinations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from audiosteg.core.algorithm import Algorithm
 from audiosteg.core.header import HEADER_SIZE, MARKER, Header, parse_header
@@ -20,7 +20,7 @@ from audiosteg.core.protection import (
     restore_body,
     restore_header,
 )
-from audiosteg.core.signal_algorithm import SignalAlgorithm, load_numpy
+from audiosteg.core.signal_algorithm import SignalAlgorithm, decide_bits, load_numpy
 from audiosteg.core.signal_samples import largest_number, mix_channels, sample_bytes, to_numbers, to_stored
 from audiosteg.core.wav_io import AudioData, count_sample_bytes
 from audiosteg.errors import DamagedMessageError, StegoError, UnsuitableAudioError
@@ -88,38 +88,88 @@ def sound_in_file(audio: wave.Wave_read, path: str) -> Sound:
     return Sound(audio.getnchannels(), audio.getsampwidth(), count_sample_bytes(audio, path) // size, read)
 
 
-def read_hidden_bytes(sound: Sound, algorithm: SignalAlgorithm, first: int, size: int) -> bytes:
-    """Read hidden bytes from the blocks that carry them. Incomplete blocks are left out."""
-    bits: list[int] = []
+def read_hidden_signs(sound: Sound, algorithm: SignalAlgorithm, first: int, size: int) -> Numbers:
+    """Measure the blocks that carry hidden bytes, as find_signs does. Incomplete blocks are left out."""
+    np = load_numpy()
+    parts = [np.zeros((0, 2))]
     end = (first + size) * 8
     for block in range(first * 8, end, BLOCKS_AT_A_TIME):
         wanted = min(BLOCKS_AT_A_TIME, end - block)
         mixed = sound.mix(block * algorithm.block_frames, wanted * algorithm.block_frames)
         complete = len(mixed) // algorithm.block_frames
         blocks = mixed[: complete * algorithm.block_frames].reshape(complete, algorithm.block_frames)
-        bits += algorithm.read_bits(blocks, block)
-    return bits_to_bytes(bits)
+        parts.append(algorithm.find_signs(blocks, block))
+    signs: Numbers = np.concatenate(parts)
+    return signs
 
 
-def find_header(sound: Sound, algorithm: SignalAlgorithm) -> tuple[Header, float] | None:
-    """Read the header and how hard it was to correct. Refuse a length that does not fit in the sound."""
-    load_numpy()
-    restored = restore_header(
-        read_hidden_bytes(sound, algorithm, algorithm.prefix_size, PROTECTED_HEADER_SIZE)
-    )
-    header = None if restored is None else parse_header(restored.data)
-    if restored is None or header is None:
-        return None
-    if header.container_size > algorithm.largest_container(sound.frames, header.encrypted):
-        raise DamagedMessageError("The hidden message is damaged: it is longer than the audio file.")
-    return header, restored.strain
+def signs_to_bytes(signs: Numbers, upside_down: bool = False) -> bytes:
+    """Return the bytes that measured blocks carry, read as the sound is or upside down."""
+    return bits_to_bytes(decide_bits(signs, upside_down))
 
 
-def read_container(sound: Sound, algorithm: SignalAlgorithm, header: Header) -> Restored:
+def read_hidden_bytes(
+    sound: Sound, algorithm: SignalAlgorithm, first: int, size: int, upside_down: bool = False
+) -> bytes:
+    """Read hidden bytes from the blocks that carry them. Incomplete blocks are left out."""
+    return signs_to_bytes(read_hidden_signs(sound, algorithm, first, size), upside_down)
+
+
+def ways_up(algorithm: SignalAlgorithm, upside_down: bool | None) -> tuple[bool, ...]:
+    """
+    Return the ways to read a sound in turn: False for as it is, True for upside down.
+
+    :param upside_down: The one way to read it, or None for as it is, then upside down if the algorithm
+        reads a sign, which turning the sound upside down flips
+    """
+    if upside_down is not None:
+        return (upside_down,)
+    return (False, True) if algorithm.reads_a_sign else (False,)
+
+
+class FoundHeader(NamedTuple):
+    """
+    A header that was read.
+
+    :param strain: How hard it was to correct, from 0 to 1
+    :param upside_down: Whether it was read from the sound turned upside down
+    """
+
+    header: Header
+    strain: float
+    upside_down: bool = False
+
+
+def find_header(
+    sound: Sound, algorithm: SignalAlgorithm, upside_down: bool | None = None
+) -> FoundHeader | None:
+    """
+    Read the header and how hard it was to correct. Refuse a length that does not fit in the sound.
+
+    The blocks of the header are measured once and read each way in turn, until one gives a header.
+
+    :param upside_down: As for ways_up
+    """
+    signs = read_hidden_signs(sound, algorithm, algorithm.prefix_size, PROTECTED_HEADER_SIZE)
+    for way in ways_up(algorithm, upside_down):
+        restored = restore_header(signs_to_bytes(signs, way))
+        header = None if restored is None else parse_header(restored.data)
+        if restored is None or header is None:
+            continue
+        if header.container_size > algorithm.largest_container(sound.frames, header.encrypted):
+            raise DamagedMessageError("The hidden message is damaged: it is longer than the audio file.")
+        return FoundHeader(header, restored.strain, way)
+    return None
+
+
+def read_container(
+    sound: Sound, algorithm: SignalAlgorithm, header: Header, upside_down: bool = False
+) -> Restored:
     """Read and correct the container that a header describes, without what the prefix holds."""
     stored = algorithm.stored_size(header.container_size)
     size = protected_size(stored) - PROTECTED_HEADER_SIZE
-    protected = read_hidden_bytes(sound, algorithm, algorithm.prefix_size + PROTECTED_HEADER_SIZE, size)
+    first = algorithm.prefix_size + PROTECTED_HEADER_SIZE
+    protected = read_hidden_bytes(sound, algorithm, first, size, upside_down)
     if len(protected) < size:
         raise DamagedMessageError("The audio file ends before the hidden message does.")
     body = restore_body(protected, stored - HEADER_SIZE)
@@ -242,11 +292,10 @@ def read_back(
         found = find_header(sound, algorithm)
         if prefix_strain is None or found is None:
             return None
-        header, strain = found
-        restored = read_container(sound, algorithm, header)
+        restored = read_container(sound, algorithm, found.header, found.upside_down)
     except StegoError:
         return None
-    return max(prefix_strain, strain, restored.strain) if restored.data == container else None
+    return max(prefix_strain, found.strain, restored.strain) if restored.data == container else None
 
 
 def find_old_message(audio: AudioData, earlier: tuple[Algorithm | SignalAlgorithm, ...]) -> str | None:

@@ -182,7 +182,9 @@ def test_a_message_that_was_damaged_before_is_only_looked_for(
 def test_the_sound_methods_are_checked_too(run: Any, tmp_path: Path) -> None:
     encode(attack.find_input(LONG_WORD), str(tmp_path / "long.wav"), OATH, ALGORITHMS["phase"])
     flipped = json.loads(run("attack", "long.wav", "--with", "invert", "--json").output)
-    assert (flipped["algorithm"], flipped["outcome"], flipped["wrong_bits"]) == ("phase", "not_found", 1.0)
+    assert (flipped["algorithm"], flipped["outcome"], flipped["wrong_bits"]) == ("phase", "exact", 0.0)
+    cut = json.loads(run("attack", "long.wav", "--with", "cut_start", "--force", "--json").output)
+    assert (cut["outcome"], cut["wrong_bits"] > 0.3) == ("not_found", True)
     quieter = json.loads(
         run("attack", "long.wav", "-a", "phase", "--with", "gain", "--force", "--json").output
     )
@@ -211,7 +213,7 @@ def test_a_spread_spectrum_message_with_a_passphrase(run: Any, tmp_path: Path) -
     shown = run(
         "attack", "long.wav", "--with", "invert", "--passphrase_file", "key.txt", "--force", "--plain"
     )
-    assert "Message before: spread_spectrum, encrypted\nMessage after: not found\n" in shown.output
+    assert "Message before: spread_spectrum, encrypted\nMessage after: read exactly" in shown.output
     named = run(
         "attack",
         "long.wav",

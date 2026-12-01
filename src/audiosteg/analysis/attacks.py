@@ -445,7 +445,7 @@ ATTACKS = {
             "Turn the sound upside down. Ears cannot hear the difference.",
             "-x has the same lowest bit as x, so lsb, lsb_matching, and lsb_parity survive (only the "
             "lowest sample, which has no opposite, changes its bit). spread_spectrum and phase read every "
-            "bit flipped, so they find nothing.",
+            "bit flipped, find nothing, and then read the sound the other way round.",
             invert,
         ),
         Attack(

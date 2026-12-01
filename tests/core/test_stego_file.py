@@ -1012,7 +1012,7 @@ def test_a_header_that_was_hard_to_correct_counts_toward_the_strain(monkeypatch:
 
     def hard_header(*args: Any) -> Any:
         found = find_header(*args)
-        return None if found is None else (found[0], 0.7)
+        return None if found is None else found._replace(strain=0.7)
 
     def easy_body(*args: Any) -> Restored:
         return read_container(*args)._replace(strain=0.1)
@@ -1062,3 +1062,20 @@ def test_a_level_read_back_with_room_to_spare_but_after_unreadable_ones_wins(
     fake_strains(monkeypatch, [0.6, None, 0.49])
     hidden = hide_message(LONG_FILE, str(tmp_path / "a.mp3"), "m", ALGORITHMS["echo"], None, False)
     assert hidden.mp3 is not None and (hidden.mp3.level, hidden.mp3.comfortable) == (0.5, True)
+
+
+@pytest.mark.needs_formats
+def test_an_mp3_file_of_sound_upside_down_is_read(
+    tmp_path: Path, turn_upside_down: Callable[..., Path]
+) -> None:
+    from audiosteg.core import mpeg_file
+    from audiosteg.core.stego_file import Revealed, reveal
+    from audiosteg.core.wav_io import read_audio
+
+    encode(
+        str(noisy_wav(tmp_path / "cover.wav", 44_100)), str(tmp_path / "map.wav"), "map", ALGORITHMS["phase"]
+    )
+    upside_down = read_audio(str(turn_upside_down(tmp_path / "map.wav")))
+    (tmp_path / "upside_down.mp3").write_bytes(mpeg_file.encode(upside_down, 192))
+    assert reveal(str(tmp_path / "upside_down.mp3"), ALGORITHMS["phase"]) == Revealed("map", True)
+    assert reveal(str(tmp_path / "map.wav"), ALGORITHMS["phase"]) == Revealed("map", False)

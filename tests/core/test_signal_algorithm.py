@@ -8,7 +8,7 @@ import pytest
 
 from audiosteg.algorithms.echo import ECHO
 from audiosteg.algorithms.lsb import LSB
-from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library, has_numpy, load_numpy
+from audiosteg.core.signal_algorithm import SignalAlgorithm, check_library, decide_bits, has_numpy, load_numpy
 from audiosteg.errors import MissingLibraryError
 
 
@@ -78,6 +78,8 @@ def test_the_larger_sign_decides_the_bit() -> None:
     assert signs.read_bits(np.array([[1.0, 2.0], [2.0, 1.0], [0.0, 0.0], [-2.0, -1.0]])) == [1, 0, 0, 1]
     assert signs.read_bits(np.array([[1.0, 2.0]]), first_block=7) == [1]
     assert signs.read_bits(np.zeros((0, 2))) == []
+    assert decide_bits(np.array([[1.0, 2.0], [2.0, 1.0], [0.0, 0.0]]), upside_down=True) == [0, 1, 0]
+    assert not signs.reads_a_sign
     assert signs.changed_frames(3) == 11
     assert signs.change(np.array([1.0, -2.0]), np.zeros(0), 0.5).tolist() == [0.5, -1.0]
     assert (signs.prefix_size, signs.stored_size(40), signs.pattern_from_passphrase) == (0, 40, False)
