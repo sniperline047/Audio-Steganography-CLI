@@ -15,7 +15,7 @@ from audiosteg.algorithms.lsb import LSB
 from audiosteg.cli import views
 from audiosteg.cli.accuracy import compare_messages
 from audiosteg.cli.results import HideResult, RevealResult
-from audiosteg.cli.views import View, clean_for_json, display_path, format_percentage
+from audiosteg.cli.views import View, clean_for_json, display_path, format_percentage, wrap_prose
 
 INJECTION = "[red]x[/red]:smile:[link=http://a]\x1b[2J\x1b]0;t\x07\x9b1m\u202egpj\u2066\r\n\u200b"
 SHOWN = "[red]x[/red]:smile:[link=http://a]\\x1b[2J\\x1b]0;t\\x07\\x9b1m\\u202egpj\\u2066\\r\\n\\u200b"
@@ -226,3 +226,25 @@ def test_a_removed_current_folder_does_not_turn_success_into_failure(
     result = run(*words, cwd=folder)
     assert (tmp_path / "out.wav").exists()
     assert result.code == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "keep", "lines"),
+    [
+        ("fits here", (), ["fits here"]),
+        ("", (), [""]),
+        (" " * 30, (), [" " * 30]),
+        ("one two three four five", (), ["one two", "three four", "five"]),
+        ("- one two three four", (), ["- one two", "  three", "  four"]),
+        ("see averyveryverylongword now", (), ["see", "averyveryverylongword", "now"]),
+        (
+            "in my song folder/a b.wav, now",
+            ("my song folder/a b.wav",),
+            ["in", "my song folder/a b.wav,", "now"],
+        ),
+        ("a b c d e f g h i j", ("b c", "b c d e"), ["a b c d e", "f g h i j"]),
+        ("🎵🎵🎵 🎵🎵🎵", (), ["🎵🎵🎵", "🎵🎵🎵"]),
+    ],
+)
+def test_prose_is_broken_only_between_words(text: str, keep: tuple[str, ...], lines: list[str]) -> None:
+    assert wrap_prose(text, 10, keep) == lines

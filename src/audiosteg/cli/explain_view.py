@@ -41,11 +41,19 @@ def show_list(view: View) -> None:
     view.note(f"To see one work, name it: audiosteg explain {next(iter(ALGORITHMS))}")
 
 
-def show_step(view: View, title: str, *lines: str) -> None:
-    """Show the title and the lines of one step."""
+def show_step(view: View, title: str, *lines: str, keep: tuple[str, ...] = ()) -> None:
+    """
+    Show the title and the lines of one step.
+
+    Sentences are broken to fit a terminal, without breaking the texts in keep. Lines that start with
+    a space, such as commands and rows of numbers, are never broken.
+    """
     view.out.spans((title, "bold cyan"))
     for line in lines:
-        view.out.line(line)
+        if line.startswith(" "):
+            view.out.line(line)
+        else:
+            view.out.prose(line, keep)
 
 
 def show_character(view: View, letter: str, data: bytes) -> None:
@@ -78,7 +86,7 @@ def show_place(view: View, path: str, walkthrough: Walkthrough, algorithm: Algor
             f"{count_word(count, 'sample')} of {name}, from {time} on (frame {walkthrough.first_frame:,})."
         )
         where = [place, *silence, FROM_THE_START]
-    show_step(view, "Step 2: take real samples", *where)
+    show_step(view, "Step 2: take real samples", *where, keep=(name,))
 
 
 def show_changes(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -90,7 +98,7 @@ def show_changes(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> 
     else:
         show_samples(view, walkthrough.changes, algorithm)
     if not any(change.change for change in walkthrough.changes):
-        view.out.line(ALREADY_HELD)
+        view.out.prose(ALREADY_HELD)
 
 
 def show_result(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -134,7 +142,7 @@ def show_steps(
 ) -> None:
     """Show the name of an algorithm and every step, with a pause between them if that is wanted."""
     view.out.spans((algorithm.name, "bold"))
-    view.out.line(algorithm.explanation)
+    view.out.prose(algorithm.explanation)
     for number, step in enumerate(steps):
         if pause is not None and number:
             pause()

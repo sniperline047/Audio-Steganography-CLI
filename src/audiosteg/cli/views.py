@@ -4,6 +4,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import textwrap
 from collections.abc import Mapping
 from math import floor
@@ -42,6 +43,8 @@ COLUMN_GAP = 2
 NOTE_WIDTH = 80
 PANEL_FRAME = 6
 FEWEST_DIGITS, MOST_DIGITS = 3, 9
+NARROWEST = 20
+BULLET = "- "
 Rows = list[tuple[str, str]]
 
 
@@ -59,6 +62,27 @@ def can_draw(stream: TextIO, plain: bool) -> bool:
     except UnicodeEncodeError:
         return False
     return True
+
+
+def wrap_prose(text: str, width: int, keep: tuple[str, ...] = ()) -> list[str]:
+    """
+    Break text between words into lines of at most width columns where possible.
+
+    A word longer than a line stays whole, and so does every text in keep, such as a path with spaces.
+    A line that starts with "- " continues with two spaces under its first word.
+    """
+    pieces = "|".join(re.escape(piece) for piece in sorted(filter(None, keep), key=len, reverse=True))
+    words = re.findall(rf"(?:{pieces}|\S)+" if pieces else r"\S+", text)
+    if cell_len(text) <= width or not words:
+        return [text]
+    indent = " " * len(BULLET) if text.startswith(BULLET) else ""
+    lines = [words[0]]
+    for word in words[1:]:
+        if cell_len(lines[-1]) + 1 + cell_len(word) <= width:
+            lines[-1] = f"{lines[-1]} {word}"
+        else:
+            lines.append(f"{indent}{word}")
+    return lines
 
 
 def clean_for_json(text: str) -> str:
@@ -178,6 +202,14 @@ class Screen:
             self.draw(shown, soft_wrap=True)
         else:
             self.write(f"{shown.plain}\n")
+
+    def prose(self, text: str, keep: tuple[str, ...] = ()) -> None:
+        """Write sentences, broken between words to fit a terminal. Elsewhere they stay on one line."""
+        if not self.is_terminal:
+            self.line(text)
+            return
+        for line in wrap_prose(text, max(self.console.width, NARROWEST), keep):
+            self.line(line)
 
     def spans(self, *spans: tuple[str, str]) -> None:
         """Write one line of escaped texts, each with its style, in colour if possible."""

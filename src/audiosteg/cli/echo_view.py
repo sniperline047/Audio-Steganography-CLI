@@ -54,6 +54,7 @@ def show_place(
         f"One block is {milliseconds(algorithm.block_frames, rate)} long and carries one bit.",
         *(["The whole file is silent."] if walkthrough.silent else []),
         FROM_THE_START,
+        keep=(source_name(path),),
     )
 
 
@@ -97,7 +98,7 @@ def show_pictures(view: View, walkthrough: EchoWalkthrough, algorithm: EchoHidin
     """Draw the cepstrum of the clearest block before and after the change."""
     top = max(*walkthrough.picture_before, *walkthrough.picture_after)
     for title, heights in (("before", walkthrough.picture_before), ("after", walkthrough.picture_after)):
-        view.out.line(
+        view.out.prose(
             f"The cepstrum of block {walkthrough.picture_block} {title}, at delays from {PICTURE_DELAYS[0]} "
             f"to {PICTURE_DELAYS[-1]} frames:"
         )
@@ -120,14 +121,14 @@ def show_reading(view: View, walkthrough: EchoWalkthrough, algorithm: EchoHiding
     """Show the cepstrum of every block and the bits that are read from it."""
     show_step(view, "Step 4: look for the echoes", CEPSTRUM)
     show_pictures(view, walkthrough, algorithm)
-    view.out.line("The higher of the two numbers decides the bit:")
+    view.out.prose("The higher of the two numbers decides the bit:")
     for block in walkthrough.blocks:
         view.out.line(describe_peaks(block, algorithm))
     right, total = walkthrough.right_bits, len(walkthrough.blocks)
     letter = walkthrough.read_back
     result = f", which gives {show_letter(letter)}" if letter is not None else ""
-    view.out.line(f"{right} of {count_word(total, 'bit')} read right{result}.")
-    view.out.line(ALL_RIGHT if right == total else SOME_WRONG)
+    view.out.prose(f"{right} of {count_word(total, 'bit')} read right{result}.")
+    view.out.prose(ALL_RIGHT if right == total else SOME_WRONG)
 
 
 def show_advice(view: View, key: str, algorithm: EchoHiding) -> None:

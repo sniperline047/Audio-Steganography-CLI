@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import ALL, PROJECT_ROOT
+from conftest import ALL, EVERY_KEY, PROJECT_ROOT
 
 from audiosteg.algorithms.registry import ALGORITHMS
 from audiosteg.cli.explain_view import show_letter
@@ -183,12 +183,12 @@ def test_json_of_a_new_algorithm(run: Any, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_changed_bits_have_a_colour_only_in_a_terminal(run: Any) -> None:
-    coloured = run("explain", "lsb", terminals=ALL, columns=40)
+    coloured = run("explain", "lsb", terminals=ALL)
     assert "\x1b[1;30;43m[1]" in coloured.output
     plain = run("explain", "lsb").output
     assert coloured.text == plain
     for options in ({"NO_COLOR": "1"}, {"TERM": "dumb"}, {"encoding": "ascii"}):
-        assert run("explain", "lsb", terminals=ALL, columns=40, **options).output == plain
+        assert run("explain", "lsb", terminals=ALL, **options).output == plain
     assert run("explain", "lsb", "--plain", terminals=ALL).output == plain
 
 
@@ -315,3 +315,33 @@ def test_groups_without_a_parity_show_every_sample(
     fields = json.loads(run(*words, "--json").output)
     assert (fields["groups"], fields["read_back"]) == ([], "p")
     assert [row["group"] for row in fields["samples"]] == [1, 1, 2, 2, 3, 3, 4, 4]
+
+
+def split_rows(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Return the numbered rows, which may differ between runs, and the other lines."""
+    rows = [line for line in lines if re.match(r" +\d+\. ", line)]
+    return rows, [line for line in lines if line not in rows]
+
+
+@pytest.mark.parametrize("key", EVERY_KEY)
+def test_sentences_fit_a_narrow_terminal_and_nothing_else_is_broken(run: Any, key: str) -> None:
+    piped_rows, piped = split_rows(run("explain", key, "--plain").output.splitlines())
+    result = run("explain", key, "--plain", terminals=ALL, columns=40)
+    assert (result.code, result.errors) == (0, "")
+    rows, shown = split_rows(result.output.splitlines())
+    assert len(rows) == len(piped_rows)
+    assert " ".join(shown).split() == " ".join(piped).split()
+    kept = [line for line in piped if line.startswith(" ")]
+    assert [line for line in shown if line in kept] == kept
+    too_long = [line for line in shown if len(line) > 40 and line not in kept]
+    assert too_long == [line for line in too_long if " " not in line.strip()]
+    assert any(len(line) > 40 for line in piped if line not in kept)
+
+
+def test_a_path_with_spaces_is_never_broken(run: Any, make_wav: Callable[..., Path], tmp_path: Path) -> None:
+    name = "a folder with a very long name/and another one/song.wav"
+    (tmp_path / name).parent.mkdir(parents=True)
+    make_wav(name)
+    shown = run("explain", "lsb", "--file", name, "--plain", terminals=ALL, columns=40)
+    assert shown.code == 0
+    assert f"\n{Path(name)},\n" in shown.output

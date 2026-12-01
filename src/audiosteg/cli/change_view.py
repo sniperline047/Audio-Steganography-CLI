@@ -75,7 +75,7 @@ def describe_place(change: SampleChange, algorithm: Algorithm) -> str:
 
 def show_samples(view: View, changes: Sequence[SampleChange], algorithm: Algorithm) -> None:
     """Show the lowest byte of every sample before and after."""
-    view.out.line(LOW_BYTES)
+    view.out.prose(LOW_BYTES)
     numbers = len(str(len(changes)))
     places = [describe_place(change, algorithm) for change in changes]
     place_width = max(map(len, places))
@@ -108,7 +108,7 @@ def describe_group(group: GroupChange) -> str:
 def show_groups(view: View, groups: Sequence[GroupChange]) -> None:
     """Show the lowest bits of every group of samples, their parity, and the sample that changed."""
     size = len(groups[0].samples)
-    view.out.line(LOWEST_BITS.format(size))
+    view.out.prose(LOWEST_BITS.format(size))
     numbers = len(str(len(groups)))
     rows = [lowest_bits(group) for group in groups]
     show_rows(
