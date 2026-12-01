@@ -243,6 +243,8 @@ Try it
 | `--file FILE` | Take the samples from this file instead of an included tune. The default is `sample`, or `sample_long` for `echo`, `spread_spectrum`, and `phase`. |
 | `--step` | Wait for Enter after each step. It needs a terminal. |
 
+In a terminal, sentences are broken between words to fit its width. Commands, rows of numbers, pictures, and file names are never broken, and output that goes to a file or another program keeps each sentence on one line.
+
 `lsb_parity` shows the lowest bits of each group of 8 samples, their parity, and the sample that was chosen. `lsb_matching` shows how whole samples move by +1 or -1. Both choose at random, so the output differs from run to run. `lsb_keyed` shows scattered samples, counted from 0 across all channels. Their order comes from a fixed demo seed that is shown, never from a passphrase.
 
 `echo` hides the character in blocks of sound. It shows the delay of each echo, and the numbers that the message is read from. The picture is the cepstrum of the block with the clearest echo, before and after. The weakest echo that gives every bit is used, or the strongest if none does, so bits can be shown as wrong. Real messages have error correction, which a single character does not. The last digits of the numbers can differ a little between computers. This is the output of `audiosteg explain echo`:

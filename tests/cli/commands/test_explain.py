@@ -74,6 +74,12 @@ def test_the_steps_wait_for_enter(run: Any) -> None:
     assert without.errors == "" and without.output == result.output
 
 
+def test_the_question_to_continue_fits_a_narrow_terminal(run: Any) -> None:
+    result = run("explain", "lsb", "--step", terminals=ALL, columns=20, stdin=b"\n" * 9)
+    assert result.code == 0
+    assert result.errors == "Press Enter to\ncontinue." * 4
+
+
 def test_the_end_of_input_and_ctrl_c_while_waiting(run: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     ended = run("explain", "lsb", "--step", terminals=ALL, stdin=b"\n")
     assert (ended.code, "Step 3" in ended.text, "The input ended" in ended.text) == (1, False, True)

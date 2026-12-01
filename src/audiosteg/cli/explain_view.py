@@ -23,12 +23,24 @@ ALREADY_HELD = (
 )
 
 
+def is_mark(letter: str) -> bool:
+    """Return whether a character is a mark that joins the character before it."""
+    return unicodedata.category(letter).startswith("M")
+
+
+def letter_kept(letter: str) -> tuple[str, ...]:
+    """Return the part of a shown character that must not be broken: its quotes or its code point."""
+    if is_mark(letter):
+        return (f"U+{ord(letter):04X}",)
+    quote = '"' if letter == "'" else "'"
+    return (f"{quote}{letter}{quote}",)
+
+
 def show_letter(letter: str) -> str:
     """Return a character in quotes. A mark that joins the character before it is named instead."""
-    if unicodedata.category(letter).startswith("M"):
-        return f"U+{ord(letter):04X}, which joins the character before it,"
-    quote = '"' if letter == "'" else "'"
-    return f"{quote}{letter}{quote}"
+    if is_mark(letter):
+        return f"{letter_kept(letter)[0]}, which joins the character before it,"
+    return letter_kept(letter)[0]
 
 
 def show_list(view: View) -> None:
@@ -41,11 +53,19 @@ def show_list(view: View) -> None:
     view.note(f"To see one work, name it: audiosteg explain {next(iter(ALGORITHMS))}")
 
 
-def show_step(view: View, title: str, *lines: str) -> None:
-    """Show the title and the lines of one step."""
-    view.out.spans((title, "bold cyan"))
+def show_step(view: View, title: str, *lines: str, keep: tuple[str, ...] = ()) -> None:
+    """
+    Show the title and the lines of one step.
+
+    Sentences are broken to fit a terminal, without breaking the texts in keep. Lines that start with
+    a space, such as commands and rows of numbers, are never broken.
+    """
+    view.out.prose(title, style="bold cyan")
     for line in lines:
-        view.out.line(line)
+        if line.startswith(" "):
+            view.out.line(line)
+        else:
+            view.out.prose(line, keep)
 
 
 def show_character(view: View, letter: str, data: bytes) -> None:
@@ -55,13 +75,23 @@ def show_character(view: View, letter: str, data: bytes) -> None:
         "Step 1: turn the character into bits",
         f"The character {show_letter(letter)} is {count_word(len(data), 'byte')} in UTF-8:",
         *[f"  {byte:#04x} = {byte:08b}" for byte in data],
+        keep=letter_kept(letter),
     )
+
+
+def included_names() -> dict[str, str]:
+    """Return the words that describe the included tunes, by their paths."""
+    return {SAMPLE_FILE: "the included tune", SAMPLE_FILES[LONG_SAMPLE_WORD]: "the longer included tune"}
 
 
 def source_name(path: str) -> str:
     """Return the name of the file that the sound comes from."""
-    names = {SAMPLE_FILE: "the included tune", SAMPLE_FILES[LONG_SAMPLE_WORD]: "the longer included tune"}
-    return names.get(path) or display_path(path)
+    return included_names().get(path) or display_path(path)
+
+
+def file_name_kept(path: str) -> tuple[str, ...]:
+    """Return the name of a file of the person, which must not be broken, or nothing for an included tune."""
+    return () if path in included_names() else (display_path(path),)
 
 
 def show_place(view: View, path: str, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -78,7 +108,7 @@ def show_place(view: View, path: str, walkthrough: Walkthrough, algorithm: Algor
             f"{count_word(count, 'sample')} of {name}, from {time} on (frame {walkthrough.first_frame:,})."
         )
         where = [place, *silence, FROM_THE_START]
-    show_step(view, "Step 2: take real samples", *where)
+    show_step(view, "Step 2: take real samples", *where, keep=(*file_name_kept(path), f'"{DEMO_SEED}"'))
 
 
 def show_changes(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -90,7 +120,7 @@ def show_changes(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> 
     else:
         show_samples(view, walkthrough.changes, algorithm)
     if not any(change.change for change in walkthrough.changes):
-        view.out.line(ALREADY_HELD)
+        view.out.prose(ALREADY_HELD)
 
 
 def show_result(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> None:
@@ -104,6 +134,7 @@ def show_result(view: View, walkthrough: Walkthrough, algorithm: Algorithm) -> N
         f"{changed} of {count_word(len(walkthrough.changes), 'sample')} changed, by at most {largest} here. "
         f"This algorithm can change a sample by at most {largest_possible_change(algorithm)}, "
         f"out of {walkthrough.format.full_scale:,}.",
+        keep=letter_kept(walkthrough.read_back),
     )
 
 
@@ -133,8 +164,8 @@ def show_steps(
     pause: Callable[[], None] | None,
 ) -> None:
     """Show the name of an algorithm and every step, with a pause between them if that is wanted."""
-    view.out.spans((algorithm.name, "bold"))
-    view.out.line(algorithm.explanation)
+    view.out.prose(algorithm.name, style="bold")
+    view.out.prose(algorithm.explanation)
     for number, step in enumerate(steps):
         if pause is not None and number:
             pause()

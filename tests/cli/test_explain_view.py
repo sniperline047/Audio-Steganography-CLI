@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import ALL, PROJECT_ROOT
+from conftest import ALL, EVERY_KEY, PROJECT_ROOT
 
 from audiosteg.algorithms.registry import ALGORITHMS
+from audiosteg.analysis.walkthrough import DEMO_SEED
 from audiosteg.cli.explain_view import show_letter
+from audiosteg.cli.signal_view import TINY_SUMS, TINY_WAVES
 from audiosteg.core.algorithm import Algorithm
 
 
@@ -183,12 +185,12 @@ def test_json_of_a_new_algorithm(run: Any, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_changed_bits_have_a_colour_only_in_a_terminal(run: Any) -> None:
-    coloured = run("explain", "lsb", terminals=ALL, columns=40)
+    coloured = run("explain", "lsb", terminals=ALL)
     assert "\x1b[1;30;43m[1]" in coloured.output
     plain = run("explain", "lsb").output
     assert coloured.text == plain
     for options in ({"NO_COLOR": "1"}, {"TERM": "dumb"}, {"encoding": "ascii"}):
-        assert run("explain", "lsb", terminals=ALL, columns=40, **options).output == plain
+        assert run("explain", "lsb", terminals=ALL, **options).output == plain
     assert run("explain", "lsb", "--plain", terminals=ALL).output == plain
 
 
@@ -315,3 +317,101 @@ def test_groups_without_a_parity_show_every_sample(
     fields = json.loads(run(*words, "--json").output)
     assert (fields["groups"], fields["read_back"]) == ([], "p")
     assert [row["group"] for row in fields["samples"]] == [1, 1, 2, 2, 3, 3, 4, 4]
+
+
+def split_rows(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Return the numbered rows, which may differ between runs, and the other lines."""
+    rows = [line for line in lines if re.match(r" +\d+\. ", line)]
+    return rows, [line for line in lines if line not in rows]
+
+
+@pytest.mark.parametrize("key", EVERY_KEY)
+def test_sentences_fit_a_narrow_terminal_and_nothing_else_is_broken(run: Any, key: str) -> None:
+    piped_rows, piped = split_rows(run("explain", key, "--plain").output.splitlines())
+    result = run("explain", key, "--plain", terminals=ALL, columns=40)
+    assert (result.code, result.errors) == (0, "")
+    rows, shown = split_rows(result.output.splitlines())
+    assert len(rows) == len(piped_rows)
+    assert " ".join(shown).split() == " ".join(piped).split()
+    kept = [line for line in piped if line.startswith(" ")]
+    assert [line for line in shown if line in kept] == kept
+    too_long = [line for line in shown if len(line) > 40 and line not in kept]
+    assert too_long == [line for line in too_long if " " not in line.strip()]
+    assert any(len(line) > 40 for line in piped if line not in kept)
+
+
+def test_a_path_with_spaces_is_never_broken(run: Any, make_wav: Callable[..., Path], tmp_path: Path) -> None:
+    name = "a folder with a very long name/and another one/song.wav"
+    (tmp_path / name).parent.mkdir(parents=True)
+    make_wav(name)
+    shown = run("explain", "lsb", "--file", name, "--plain", terminals=ALL, columns=40)
+    assert shown.code == 0
+    endings = (f"{name},", f"{Path(name)},")
+    assert any(line.endswith(endings) for line in shown.output.splitlines()), shown.output
+
+
+@pytest.mark.parametrize("letter", ["\t", "\x1f", "\xa0", "　", " "])
+def test_a_letter_of_spaces_or_controls_is_shown_whole(run: Any, letter: str) -> None:
+    piped = run("explain", "lsb", "--plain", "--letter", letter)
+    result = run("explain", "lsb", "--plain", "--letter", letter, terminals=ALL, columns=30)
+    shown = show_letter(letter).encode("unicode_escape").decode("ascii") if not letter.isprintable() else None
+    quoted = shown or show_letter(letter)
+    lines = result.output.splitlines()
+    assert sum(quoted in line for line in lines) == 2
+    assert "The character" in next(line for line in lines if quoted in line)
+    assert sum(quoted in line for line in piped.output.splitlines()) == 2
+
+
+def test_the_demo_seed_is_never_broken(run: Any) -> None:
+    result = run("explain", "lsb_keyed", "--plain", terminals=ALL, columns=40)
+    assert any(f'"{DEMO_SEED}"' in line for line in result.output.splitlines())
+
+
+@pytest.mark.parametrize("key", EVERY_KEY)
+def test_only_long_words_and_rows_pass_the_narrowest_width(run: Any, key: str) -> None:
+    result = run("explain", key, "--plain", terminals=ALL, columns=20)
+    lines = result.output.splitlines()
+    too_long = [line for line in lines if len(line) > 20 and not re.fullmatch(r" .*|[-+ ]+", line)]
+    assert too_long == [line for line in too_long if " " not in line.removeprefix("- ")]
+
+
+@pytest.mark.parametrize(
+    ("key", "kept"),
+    [
+        pytest.param("spread_spectrum", TINY_SUMS, marks=pytest.mark.needs_signal),
+        pytest.param("phase", TINY_WAVES, marks=pytest.mark.needs_signal),
+    ],
+)
+def test_tiny_examples_stay_on_one_line(run: Any, key: str, kept: tuple[str, ...]) -> None:
+    lines = run("explain", key, "--plain", terminals=ALL, columns=20).output.splitlines()
+    assert all(any(text in line for line in lines) for text in kept)
+    chips = (
+        next(line for line in lines if line.startswith("+ ") or line.startswith("- -"))
+        if key != "phase"
+        else ""
+    )
+    assert key == "phase" or len(chips.split()) >= 16
+
+
+@pytest.mark.parametrize("columns", [20, 24, 30, 34, 40])
+def test_a_space_letter_stays_whole_at_every_width(run: Any, columns: int) -> None:
+    lines = run(
+        "explain", "lsb", "--plain", "--letter", " ", terminals=ALL, columns=columns
+    ).output.splitlines()
+    assert sum("' '" in line for line in lines) == 2
+
+
+@pytest.mark.parametrize("columns", [20, 40])
+def test_only_the_code_point_of_a_joining_mark_is_kept_whole(run: Any, columns: int) -> None:
+    lines = run("explain", "lsb", "--plain", "--letter", "́", terminals=ALL, columns=columns).output
+    shown = lines.splitlines()
+    assert sum("U+0301" in line for line in shown) == 2
+    assert all(len(line) <= columns for line in shown if not line.startswith(" ") and " " in line.strip())
+
+
+def test_samples_that_already_held_the_bits_are_wrapped(run: Any, make_samples: Any) -> None:
+    make_samples("a.wav", [1000] * 64)
+    words = ("explain", "lsb", "--file", "a.wav", "--letter", "\0", "--plain")
+    shown = run(*words, terminals=ALL, columns=20).output.splitlines()
+    start = shown.index("These samples")
+    assert shown[start : start + 3] == ["These samples", "already held the", "bits, so nothing had"]

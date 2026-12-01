@@ -51,12 +51,16 @@ MP3 is decoded once, from the start, without seeking. A seek to the start change
 
 The verify loop of `hide` lives in `hide_in_mp3` in `core/stego_file.py`: each level of `mp3_levels` is hidden, encoded, decoded, and read, and only a level that reads back exactly is saved. For MP3, strain must be below 0.5, not at it as for WAV, so `Mp3Check.comfortable` has its own comparison and WAV outputs stay the same bytes. Tests never compare MP3 bytes with a stored hash.
 
+### The demo
+
+`docs/demo.py` records `docs/demo.cast` by running real commands in a terminal of their own, and draws `docs/demo.gif` from it. Run it again after a change to what those commands show; its docstring has the command. It needs a POSIX system, and with `--from_cast` it only draws the GIF again.
+
 ## Project layout
 
 ```
 Audio-Steganography-CLI/
 ├── .github/                Automated checks
-├── docs/                   Reference pages and the logo
+├── docs/                   Reference pages, the logo, and the demo (demo.py records it)
 ├── scripts/
 │   └── generate_sample_audio.py
 ├── src/audiosteg/
@@ -134,6 +138,7 @@ Audio-Steganography-CLI/
 │   ├── __main__.py         Runs python -m audiosteg
 │   └── errors.py           Error types
 ├── tests/                  Same folders as src/audiosteg/
+├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── LICENSE
 ├── README.md

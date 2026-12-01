@@ -15,7 +15,7 @@ from audiosteg.algorithms.lsb import LSB
 from audiosteg.cli import views
 from audiosteg.cli.accuracy import compare_messages
 from audiosteg.cli.results import HideResult, RevealResult
-from audiosteg.cli.views import View, clean_for_json, display_path, format_percentage
+from audiosteg.cli.views import View, clean_for_json, display_path, format_percentage, wrap_prose
 
 INJECTION = "[red]x[/red]:smile:[link=http://a]\x1b[2J\x1b]0;t\x07\x9b1m\u202egpj\u2066\r\n\u200b"
 SHOWN = "[red]x[/red]:smile:[link=http://a]\\x1b[2J\\x1b]0;t\\x07\\x9b1m\\u202egpj\\u2066\\r\\n\\u200b"
@@ -226,3 +226,70 @@ def test_a_removed_current_folder_does_not_turn_success_into_failure(
     result = run(*words, cwd=folder)
     assert (tmp_path / "out.wav").exists()
     assert result.code == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "keep", "lines"),
+    [
+        ("fits here", (), ["fits here"]),
+        ("", (), [""]),
+        (" " * 30, (), [" " * 30]),
+        ("one two three four five", (), ["one two", "three four", "five"]),
+        ("- one two three four", (), ["- one two", "  three", "  four"]),
+        ("see averyveryverylongword now", (), ["see", "averyveryverylongword", "now"]),
+        (
+            "in my song folder/a b.wav, now",
+            ("my song folder/a b.wav",),
+            ["in", "my song folder/a b.wav,", "now"],
+        ),
+        ("a b c d e f g h i j", ("b c", "b c d e"), ["a b c d e", "f g h i j"]),
+        ("🎵🎵🎵 🎵🎵🎵", (), ["🎵🎵🎵", "🎵🎵🎵"]),
+        ("- " + "x" * 12 + " tail", (), ["- " + "x" * 12, "  tail"]),
+        ("-x yy zz aa bb", (), ["-x yy zz", "aa bb"]),
+        ("a\tb c\td e", (), ["a\tb c\td", "e"]),
+        ("a\xa0b\u3000c d e", (), ["a\xa0b\u3000c", "d e"]),
+    ],
+)
+def test_prose_is_broken_only_between_words(text: str, keep: tuple[str, ...], lines: list[str]) -> None:
+    assert wrap_prose(text, 10, keep) == lines
+
+
+def test_a_missing_library_is_explained_in_lines_that_fit(run: Any, no_numpy: None) -> None:
+    result = run("explain", "echo", terminals=ALL, columns=30, NO_COLOR="1")
+    assert result.code == 1
+    lines = result.errors.splitlines()
+    assert any('pip install ".[signal]"' in line for line in lines)
+    assert all(len(line) <= 30 or 'pip install ".[signal]"' in line for line in lines)
+    piped = run("explain", "echo").errors.splitlines()
+    assert " ".join(lines).split() == " ".join(piped).split()
+    assert piped[0].startswith("Error: This algorithm needs an optional library (NumPy).")
+
+
+def test_a_lone_dash_is_not_a_bullet() -> None:
+    assert wrap_prose("- " + "x" * 30, 20) == ["- " + "x" * 30]
+    assert wrap_prose("-" + " " * 30, 10) == ["-"]
+
+
+def test_the_longest_kept_text_wins_and_an_empty_one_is_ignored() -> None:
+    assert wrap_prose("see a b c now ok", 6, ("a b", "a b c")) == ["see", "a b c", "now ok"]
+    assert wrap_prose("see a b c now ok", 6, ("",)) == ["see a", "b c", "now ok"]
+
+
+def test_a_very_narrow_terminal_is_treated_as_20_columns(run: Any) -> None:
+    lines = run("explain", "lsb", "--plain", terminals=ALL, columns=10).output.splitlines()
+    assert "Hides 1 bit in each" in lines
+    assert "sample. Best sound" in lines
+
+
+def test_every_wrapped_line_keeps_its_style(run: Any) -> None:
+    output = run("explain", "lsb", terminals=ALL, columns=20).output
+    assert "\x1b[1;36mStep 1: turn the\x1b[0m\n\x1b[1;36mcharacter into bits\x1b[0m\n" in output
+
+
+def test_only_a_missing_library_is_wrapped(run: Any) -> None:
+    name = "a missing file with a long name.wav"
+    result = run("explain", "lsb", "--file", name, "--plain", terminals=ALL, columns=20)
+    assert result.code != 0
+    first = result.errors.splitlines()[0]
+    assert first.startswith("Error: ") and name in first
+    assert len(first) > 20

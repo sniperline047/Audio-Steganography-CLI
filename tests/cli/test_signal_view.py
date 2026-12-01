@@ -128,3 +128,18 @@ def test_some_wrong_bits_are_explained_without_echoes() -> None:
     )
     assert "echo" not in out.getvalue()
     assert SPREAD_SPECTRUM.pattern_from_passphrase and not PHASE.pattern_from_passphrase
+
+
+@pytest.mark.parametrize("key", ["spread_spectrum", "phase"])
+@pytest.mark.parametrize("columns", [20, 30, 40])
+def test_a_space_letter_read_back_stays_whole(run: Any, key: str, columns: int) -> None:
+    lines = run(
+        "explain", key, "--plain", "--letter", " ", terminals=ALL, columns=columns
+    ).output.splitlines()
+    assert any("' '." in line for line in lines)
+
+
+@pytest.mark.parametrize("key", ["spread_spectrum", "phase"])
+def test_a_joining_mark_read_back_ends_the_sentence_once(run: Any, key: str) -> None:
+    output = run("explain", key, "--letter", "́").output
+    assert "read right, which gives U+0301, which joins the character before it.\n" in output

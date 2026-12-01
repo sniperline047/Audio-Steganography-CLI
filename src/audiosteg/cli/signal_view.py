@@ -8,7 +8,14 @@ from audiosteg.algorithms.spread_spectrum import PREFIX_BLOCKS, SpreadSpectrum
 from audiosteg.analysis.signal_walkthrough import SHIFTS, ScoredBlock, SignalWalkthrough
 from audiosteg.cli.commands.hide import LONG_SAMPLE_WORD
 from audiosteg.cli.echo_view import ALL_RIGHT, show_place
-from audiosteg.cli.explain_view import show_character, show_letter, show_sentences, show_step, show_steps
+from audiosteg.cli.explain_view import (
+    letter_kept,
+    show_character,
+    show_letter,
+    show_sentences,
+    show_step,
+    show_steps,
+)
 from audiosteg.cli.views import View, clean_for_json, count_word, describe, format_gain
 from audiosteg.cli.waveform_view import blocks_for, draw_waveform
 from audiosteg.core.signal_algorithm import SignalAlgorithm
@@ -58,6 +65,8 @@ TINY_PHASE = (
     "Tiny example, a wave of 4 frames: 0, 1, 0, -1 starts in the middle and goes up. "
     "A quarter turn later it is 1, 0, -1, 0: just as loud, but it starts at its top."
 )
+TINY_SUMS = ("+1 -1 +1 -1", "1 + 1 + 1 + 1 = 4", "-1 +1 -1 +1")
+TINY_WAVES = ("0, 1, 0, -1", "1, 0, -1, 0")
 TARGETS = (
     "Each pitch gets a target: its phase pointing a quarter turn forwards for 1, or backwards for 0. "
     "Half of the pitches swap forwards and backwards, by a fixed list: if every pitch pointed the same "
@@ -102,14 +111,15 @@ def quieter(walkthrough: SignalWalkthrough) -> list[str]:
 
 def show_bits_read(view: View, walkthrough: SignalWalkthrough, title: str) -> None:
     """Show the score of every block and the character that is read."""
-    view.out.line(title)
+    view.out.prose(title)
     for block in walkthrough.blocks:
         view.out.line(describe_scores(block))
     right, total = walkthrough.right_bits, len(walkthrough.blocks)
     letter = walkthrough.read_back
-    result = f", which gives {show_letter(letter)}" if letter is not None else ""
-    view.out.line(f"{right} of {count_word(total, 'bit')} read right{result}.")
-    view.out.line(ALL_RIGHT if right == total else SOME_WRONG)
+    result = f", which gives {show_letter(letter).removesuffix(',')}" if letter is not None else ""
+    kept = letter_kept(letter) if letter is not None else ()
+    view.out.prose(f"{right} of {count_word(total, 'bit')} read right{result}.", kept)
+    view.out.prose(ALL_RIGHT if right == total else SOME_WRONG)
 
 
 def show_patterns(view: View, walkthrough: SignalWalkthrough) -> None:
@@ -130,12 +140,13 @@ def show_patterns(view: View, walkthrough: SignalWalkthrough) -> None:
         *quieter(walkthrough),
         PUBLIC,
         SALT_SHOWS,
+        keep=(chips,),
     )
 
 
 def show_matches(view: View, walkthrough: SignalWalkthrough) -> None:
     """Draw how much the clearest block matches its pattern at each shift."""
-    view.out.line(
+    view.out.prose(
         f"How much block {walkthrough.picture_block} matches its pattern, moved by "
         f"{SHIFTS[0]} to {SHIFTS[-1]} frames:"
     )
@@ -144,12 +155,12 @@ def show_matches(view: View, walkthrough: SignalWalkthrough) -> None:
     for line in draw_waveform(peaks, top, blocks_for(view.out.stream, view.out.drawn)):
         view.out.line(f"  |{line}")
     view.out.line(f"   {'':<{SHIFTS.index(0)}}^0")
-    view.out.line(ONLY_IN_PLACE)
+    view.out.prose(ONLY_IN_PLACE)
 
 
 def show_correlation(view: View, walkthrough: SignalWalkthrough) -> None:
     """Show how the patterns are found again."""
-    show_step(view, "Step 4: look for the patterns", CORRELATION, TINY_CORRELATION, FLATTEN)
+    show_step(view, "Step 4: look for the patterns", CORRELATION, TINY_CORRELATION, FLATTEN, keep=TINY_SUMS)
     show_matches(view, walkthrough)
     show_bits_read(
         view, walkthrough, "The sign of the match decides the bit, from -1 to +1: above 0 means 1."
@@ -158,7 +169,7 @@ def show_correlation(view: View, walkthrough: SignalWalkthrough) -> None:
 
 def show_phase_idea(view: View) -> None:
     """Explain what a phase is."""
-    show_step(view, "Step 3: what a phase is", WAVES, TINY_PHASE)
+    show_step(view, "Step 3: what a phase is", WAVES, TINY_PHASE, keep=TINY_WAVES)
 
 
 def show_turns(view: View, walkthrough: SignalWalkthrough, algorithm: PhaseCoding) -> None:

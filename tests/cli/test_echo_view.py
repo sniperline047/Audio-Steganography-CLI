@@ -108,3 +108,24 @@ def test_the_commands_to_try_work(run: Any) -> None:
 def test_the_ruler_marks_the_delays() -> None:
     ruler = make_ruler(ECHO.delays)
     assert [ruler.index(f"^{delay}") + 15 for delay in ECHO.delays] == [25, 50]
+
+
+@pytest.mark.parametrize("columns", [20, 26, 32, 40])
+def test_a_space_letter_read_back_stays_whole(run: Any, columns: int) -> None:
+    lines = run(
+        "explain", "echo", "--plain", "--letter", " ", terminals=ALL, columns=columns
+    ).output.splitlines()
+    assert any("' '." in line for line in lines)
+
+
+def test_a_joining_mark_read_back_ends_the_sentence_once(run: Any) -> None:
+    output = run("explain", "echo", "--letter", "́").output
+    assert "read right, which gives U+0301, which joins the character before it.\n" in output
+
+
+def test_a_path_with_spaces_stays_whole(run: Any, make_samples: Callable[..., Path]) -> None:
+    chooser = random.Random(1)
+    name = "my song with a long name.wav"
+    make_samples(name, [chooser.randint(-9000, 9000) for _ in range(40_000)])
+    lines = run("explain", "echo", "--file", name, "--plain", terminals=ALL, columns=30).output.splitlines()
+    assert any(f"{name}," in line for line in lines)
