@@ -200,7 +200,7 @@ jobs:
           "$signal/audiosteg" attack map.wav --with noise:30dB --force --json | jq -e '.outcome == "not_found"'
           if "$signal/audiosteg" attack map.wav --with noise --force | grep -F "$oath"; then exit 1; fi
           "$signal/audiosteg" attack sample_long --table -a phase --with invert --with gain --json |
-            jq -e '[.rows[].results[0].outcome] == ["not_found", "exact"]'
+            jq -e '[.rows[].results[0].outcome] == ["exact", "exact"]'
           if "$plain/audiosteg" attack map.wav --with invert -o other.wav 2> "$RUNNER_TEMP/missing.txt"; then exit 1; fi
           grep -F 'pip install ".[signal]"' "$RUNNER_TEMP/missing.txt"
           rm map.wav map.damaged.wav
