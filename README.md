@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-ee6c4d.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-2a9d8f.svg)](https://www.python.org/)
 
-[Install](#install) · [Interactive mode](#interactive-mode) · [Commands](#commands) · [Arguments](#arguments) · [Explain mode](#explain-mode) · [What can the map survive?](#9-what-spells-can-the-map-survive) · [Go deeper](#go-deeper)
+[Install](#install) · [Interactive mode](#interactive-mode) · [Commands](#commands) · [Arguments](#arguments) · [Explain mode](#explain-mode) · [What can the map survive?](#10-what-spells-can-the-map-survive) · [Go deeper](#go-deeper) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -27,11 +27,15 @@ audiosteg reveal map.wav
 I solemnly swear that I am up to no good.
 ```
 
+<p align="center">
+  <img src="docs/demo.gif" alt="A terminal: audiosteg hides the oath in the included tune, reveals it, compares the two sounds, and explains how the letter M is hidden" width="800">
+</p>
+
 **How is that possible?** Digital sound is a long list of numbers, called samples. Changing a number from 12,581 to 12,580 makes a difference so small that you are very unlikely to hear it. Make many of those tiny changes and you can spell out a message. Hiding a message inside something ordinary is called **steganography**. No wand needed.
 
 With it you can:
 
-- 🤫 **Hide** a message in a WAV, FLAC, or AIFF file, and **reveal** it again
+- 🤫 **Hide** a message in a WAV, FLAC, AIFF, or MP3 file, and **reveal** it again
 - 🔐 **Lock** it with a passphrase
 - 🔍 **Inspect** a file for hidden messages
 - 🎧 **Compare** the original with the copy, by numbers or by ear
@@ -60,6 +64,8 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/), the `audiost
 uv tool install --editable ".[crypto]"
 audiosteg --version
 ```
+
+It answers `audiosteg 2.0.0`. What changed since the 2019 version is in the [changelog](CHANGELOG.md).
 
 If your terminal can't find `audiosteg`, run `uv tool update-shell` and open a new terminal. Keep the downloaded folder: the command runs from it.
 
@@ -258,7 +264,7 @@ The included tune is 378 KB as a WAV file and `map.flac` is 114 KB, with the sam
 
 ### 9. Soak the map into an MP3
 
-MP3 makes files small in another way: it doesn't keep the samples at all. It splits the sound into bands of pitches, rounds each band as much as ears allow, and rebuilds every sample from those rounded bands. On the longer tune at 128 kbps, the rebuilt samples are a median of 84 steps off, so the lowest bit is right only half the time, which is pure chance. The `lsb` family writes in exactly those lowest bits, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
+Saving an MP3 needs both the `[signal]` and `[formats]` extras. MP3 makes files small in another way: it doesn't keep the samples at all. It splits the sound into bands of pitches, rounds each band as much as ears allow, and rebuilds every sample from those rounded bands. On the longer tune at 128 kbps, the rebuilt samples are a median of 84 steps off, so the lowest bit is right only half the time, which is pure chance. The `lsb` family writes in exactly those lowest bits, like ink in the margins, so MP3 scrubs that map clean. `audiosteg` refuses, with the reason:
 
 ```bash
 audiosteg hide sample -m "I solemnly swear that I am up to no good." -o map.mp3
@@ -314,6 +320,7 @@ Seed: 7
 Message before: lsb, not encrypted
 Message after: not found
 Hidden bits changed: 52%
+To try reading it yourself, use reveal on the damaged copy.
 ```
 
 A whisper of hiss, 30 dB quieter than the tune, and the `lsb` map is gone: about half of its bits are wrong, which is as good as random. Try `--with invert` (the sound upside down) and the same map survives, because `-x` has the same lowest bit as `x`. Chain spells with more `--with`, such as `--with gain:-6dB --with echo:80ms`.
@@ -352,7 +359,8 @@ These are the ones you'll use most. Add `--help` to any command to see them all,
 | --- | --- | --- |
 | `hide`, `verify` | `-m "TEXT"` | The message, or the one you expect |
 | `hide`, `verify` | `--message_file FILE` | Take the message from a text file |
-| `hide` | `-o FILE` | The name of the new file. Ending it in `.flac` or `.aiff` chooses that format. |
+| `hide` | `-o FILE` | The name of the new file. Ending it in `.flac`, `.aiff`, or `.mp3` chooses that format. MP3 works with `phase`, `spread_spectrum`, and `echo`. |
+| `hide` | `--bitrate 128` | The bitrate of an MP3 file, in kbps |
 | `hide` | `--force` | Replace a file that already exists |
 | `hide`, `reveal`, `verify` | `-a lsb` | Choose the algorithm, by a name from the table below. `reveal` and `verify` usually find it themselves. |
 | `hide`, `reveal`, `verify` | `-p` | Ask for a passphrase |
@@ -377,8 +385,8 @@ These are the ones you'll use most. Add `--help` to any command to see them all,
 | Name | What it does | Choose it for |
 | --- | --- | --- |
 | `lsb` (default) | Hides 1 bit in each sample | The best sound |
-| `lsb_2` | Hides 2 bits in each sample | Longer messages, with a little more noise |
-| `lsb_4` | Hides 4 bits in each sample | The longest messages, with the most noise |
+| `lsb_2`: Enhanced LSB (2 bit) | Hides 2 bits in each sample | Longer messages, with a little more noise |
+| `lsb_4`: Enhanced LSB (4 bit) | Hides 4 bits in each sample | The longest messages, with the most noise |
 | `lsb_matching` | Adds or subtracts 1 instead of replacing a bit | Leaving less of a pattern. It is read as `lsb`. |
 | `lsb_parity` | Hides 1 bit in each group of 8 samples | Short messages, with the changes spread out |
 | `lsb_keyed` | Encrypts the message and scatters its bits with your passphrase | A map that `inspect` can't even find. Add `-p` to read it. |
@@ -423,7 +431,7 @@ audiosteg explain lsb_2 --letter M
 audiosteg explain lsb_parity --letter M
 ```
 
-They list every algorithm, show how two bits fit in each sample, and show how one bit is spread over 8 samples.
+They list every algorithm, show how two bits fit in each sample, and show how one bit is spread over 8 samples. In a terminal, the sentences are broken to fit its width; commands and rows of numbers are never broken.
 
 ## Go deeper
 
@@ -434,6 +442,7 @@ They list every algorithm, show how two bits fit in each sample, and show how on
 | [Algorithms and file format](docs/file_format.md) | How much fits, sound quality, every byte of the format, security |
 | [What can the map survive?](docs/robustness.md) | Every attack, measured tables of what survives, and why |
 | [Use from Python](docs/python_api.md) | The Python API, moving from the old layout |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 | [Contributing](CONTRIBUTING.md) | Project layout, development, adding your own algorithm |
 
 ## License
